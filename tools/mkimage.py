@@ -25,6 +25,34 @@ JARS = ["apex/com.android.art/javalib/" + j for j in ("core-oj.jar", "core-libar
        ["apex/com.android.conscrypt/javalib/conscrypt.jar", "apex/com.android.media/javalib/updatable-media.jar", "apex/com.android.mediaprovider/javalib/framework-mediaprovider.jar",
         "apex/com.android.os.statsd/javalib/framework-statsd.jar", "apex/com.android.permission/javalib/framework-permission.jar", "apex/com.android.sdkext/javalib/framework-sdkextensions.jar",
         "apex/com.android.wifi/javalib/framework-wifi.jar", "apex/com.android.tethering/javalib/framework-tethering.jar"]
+
+def jars_for(S, api):
+    """Class path JARs present in the sysroot for the requested Android API."""
+    if str(api) != "37":
+        missing = [j for j in JARS if not os.path.exists(os.path.join(S, j))]
+        if missing: sys.exit("missing from sysroot: " + ", ".join(missing))
+        return list(JARS)
+    # Android 17: core-icu4j moved to com.android.i18n; ext/framework split into
+    # more jars and several framework pieces now live in APEX modules.
+    cand = ["apex/com.android.art/javalib/" + j for j in ("core-oj.jar", "core-libart.jar", "okhttp.jar", "bouncycastle.jar", "apache-xml.jar")] + \
+           ["apex/com.android.i18n/javalib/core-icu4j.jar"] + \
+           ["system/framework/" + j for j in ("ext.jar", "framework.jar", "telephony-common.jar", "voip-common.jar", "ims-common.jar",
+                                               "framework-graphics.jar", "framework-location.jar", "framework-ondeviceintelligence-platform.jar")] + \
+           ["apex/com.android.conscrypt/javalib/conscrypt.jar", "apex/com.android.media/javalib/updatable-media.jar"]
+    # Include framework jars from APEX modules (connectivity, wifi, tethering, etc.)
+    for mod in sorted(os.listdir(os.path.join(S, "apex"))):
+        jl = os.path.join(S, "apex", mod, "javalib")
+        if not os.path.isdir(jl): continue
+        for f in sorted(os.listdir(jl)):
+            if (f.startswith("framework-") or f == "conscrypt.jar") and f.endswith(".jar") and not f.startswith("framework-sdksandbox"):
+                cand.append(f"apex/{mod}/javalib/{f}")
+    # keep requested order, dedupe, skip missing
+    out = []
+    for j in cand:
+        if j not in out and os.path.exists(os.path.join(S, j)):
+            out.append(j)
+    return out
+
 FONTS = ["Roboto-%s.ttf" % s for s in ("Regular", "Bold", "Medium", "Light", "Thin", "Black", "Italic", "BoldItalic", "MediumItalic", "LightItalic", "ThinItalic", "BlackItalic")] + \
         ["DroidSansMono.ttf", "NotoSansSymbols-Regular-Subsetted.ttf", "NotoSerif-Regular.ttf", "NotoSerif-Bold.ttf", "NotoSerif-Italic.ttf", "NotoSerif-BoldItalic.ttf"]
 
@@ -303,15 +331,16 @@ def add_certs(store, mozilla):
     print(f'  {n} root certificates added, {len(os.listdir(store))} in all')
 MOZILLA = '/usr/share/ca-certificates/mozilla'
 
-def notices(S, out):
+def notices(S, out, jars=None):
     """What the authors of the system want to be told to whoever gets it: those parts of Google's list that speak of something in this image, and the lists of modules that are not in it"""
     line = lambda c: '\n' + c * 60 + '\n'; r = []; n = 0
     # (many classes come from modules and JAR files that are not there themselves any more)
-    left = set(os.listdir(os.path.join(out, 'apex'))) | {j.split('/')[1] for j in JARS if j.startswith('apex/')}; listed = set()
+    jars = JARS if jars is None else jars
+    left = set(os.listdir(os.path.join(out, 'apex'))) | {j.split('/')[1] for j in jars if j.startswith('apex/')}; listed = set()
     def here(f):
         m = re.fullmatch(r'/system/apex/(com\.android\.[a-z.]+?)(\.debug|\.release)?\.apex', f)
         if m: listed.add(m[1]); return m[1] in left
-        return f[1:] in JARS or os.path.lexists(os.path.join(out, f[1:].replace('/bootstrap/', '/')))
+        return f[1:] in jars or os.path.join(S, f[1:]) in jars or os.path.lexists(os.path.join(out, f[1:].replace('/bootstrap/', '/')))
     p = os.path.join(S, 'NOTICE.txt')
     for x in open(p, encoding='utf-8', errors='replace').read().split(line('=') + 'Notices for file(s):\n')[1:] if os.path.exists(p) else []:
         files, _, text = x.partition(line('-')); files = [f for f in files.split('\n') if here(f)]
@@ -338,26 +367,34 @@ def main():
         else: pos.append(x)
     if len(pos) != 2 or 'd8' not in opt: sys.exit(__doc__)
     S, out = pos
+    api = str(opt.get('api', '30'))
+    jars = jars_for(S, api)
     loc = opt.get('locales', 'en,in').split(','); den = int(opt.get('density', 320)); wid = int(opt.get('width', 480))
     P = lambda *p: os.path.join(out, *p)
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(P('system/framework')); os.makedirs(P('system/fonts')); os.makedirs(P('system/etc'))
     print('platform code'); env = {k: v for k, v in os.environ.items() if not k.endswith('JAVA_OPTIONS') and k != 'JAVA_TOOL_OPTIONS'}
-    r = subprocess.run(['java', '-Xmx5g', '-cp', opt['d8'], 'com.android.tools.r8.D8', '--release', '--min-api', '30', '--android-platform-build', '--no-desugaring', *(['--startup-profile', opt['profile']] if 'profile' in opt else []), '--output', P('system/framework')] + [os.path.join(S, j) for j in JARS], capture_output=True, text=True, env=env)
+    r = subprocess.run(['java', '-Xmx5g', '-cp', opt['d8'], 'com.android.tools.r8.D8', '--release', '--min-api', api, '--android-platform-build', '--no-desugaring', *(['--startup-profile', opt['profile']] if 'profile' in opt else []), '--output', P('system/framework')] + [os.path.join(S, j) for j in jars], capture_output=True, text=True, env=env)
     if r.returncode: sys.exit(r.stderr)
     print('  ' + ', '.join(f'{f} {os.path.getsize(P("system/framework", f)) >> 10} KiB' for f in sorted(os.listdir(P('system/framework')))))
     subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'arrange.py'), out], check=True)
     # everything in the jars that is not code
     with zipfile.ZipFile(P('system/framework/framework.jar'), 'w', zipfile.ZIP_DEFLATED) as o:
         seen = set()
-        for j in JARS:
+        for j in jars:
             z = zipfile.ZipFile(os.path.join(S, j))
             for i in z.infolist():
                 n = i.filename
                 if n.endswith('.dex') or n.endswith('/') or n.startswith('META-INF/MANIFEST') or '/geocoding/' in n or n in seen: continue
                 seen.add(n); o.writestr(zipfile.ZipInfo(n, (2009, 1, 1, 0, 0, 0)), z.read(n), zipfile.ZIP_DEFLATED)
         print(f'  {len(seen)} resources of the class path')
-    print('resources'); prune_apk(os.path.join(S, 'system/framework/framework-res.apk'), P('system/framework/framework-res.apk'), loc, den, wid)
+    print('resources')
+    if api == '37':
+        # Android 17 resources.arsc uses a newer entry encoding; keep the APK
+        # intact for now instead of pruning it with the API 30 parser.
+        shutil.copy(os.path.join(S, 'system/framework/framework-res.apk'), P('system/framework/framework-res.apk'))
+    else:
+        prune_apk(os.path.join(S, 'system/framework/framework-res.apk'), P('system/framework/framework-res.apk'), loc, den, wid)
     f = icu_file(S); rel = os.path.relpath(f, S); os.makedirs(os.path.dirname(P(rel)), exist_ok=True); prune_icu(f, P(rel), loc); world_icu(out, S)
     print('fonts'); x = open(os.path.join(S, 'system/etc/fonts.xml')).read()
     def fam(m):
@@ -367,7 +404,13 @@ def main():
     x = re.sub(r'<!--.*?-->', '', x, flags=re.S); x = re.sub(r'<family\b.*?</family>', fam, x, flags=re.S)
     names = set(re.findall(r'<family[^>]* name="([^"]+)"', x)); x = re.sub(r'\s*<alias [^>]*to="([^"]+)"[^>]*/>', lambda m: m.group(0) if m.group(1) in names else '', x)
     open(P('system/etc/fonts.xml'), 'w').write(re.sub(r'\n\s*\n+', '\n', x))
-    for f in FONTS: shutil.copy(os.path.join(S, 'system/fonts', f), P('system/fonts', f))
+    fallback = next((x for x in ('Roboto-Regular.ttf', 'GoogleSans-Regular.ttf', 'DroidSans.ttf') if os.path.exists(os.path.join(S, 'system/fonts', x))), None)
+    for f in FONTS:
+        src = os.path.join(S, 'system/fonts', f)
+        if not os.path.exists(src):
+            if fallback is None: sys.exit('missing font ' + f)
+            src = os.path.join(S, 'system/fonts', fallback)
+        shutil.copy(src, P('system/fonts', f))
     print('  %d fonts, %d KiB' % (len(FONTS), sum(os.path.getsize(P('system/fonts', f)) for f in FONTS) >> 10))
     # small things apps look at, code that was part of the platform once, time zones, trust store and the native C library
     for rel in ('system/build.prop', 'system/framework/org.apache.http.legacy.jar'): shutil.copy(os.path.join(S, rel), P(rel))
@@ -393,7 +436,7 @@ def main():
             if not os.path.islink(l): os.chmod(l, os.stat(l).st_mode | (0o755 if f in ds else 0o644))
             elif os.readlink(l).startswith('/'):
                 t = os.path.relpath(os.path.join(out, os.readlink(l)[1:]), r); os.remove(l); os.symlink(t, l)
-    print('licences'); notices(S, out)
+    print('licences'); notices(S, out, jars)
     tot = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(out) for f in fs if not os.path.islink(os.path.join(r, f)))
     print(f'image: {tot >> 20} MiB in {out}')
 if __name__ == "__main__": main()

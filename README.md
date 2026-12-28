@@ -46,6 +46,12 @@ and open http://localhost:8080.
 
 Android Studio, Gradle, Flutter and React Native find the device like any other. On Linux, start it with `--adb` for that. `logcat`, `am instrument`, `run-as`, `forward` and `reverse` work, and your app reaches the computer as `10.0.2.2`, as in the official emulator. Only a debugger (JDWP) is missing so far. [More about adb](docs/usage.md#developing-with-adb)
 
+## Android 17 fork notes
+
+This private fork carries Android 17 / Android 17 research in
+[docs/ANDROID17-ANDROID17.md](docs/ANDROID17-ANDROID17.md), including the ARMIMG02
+system-image decryptor and a sysroot extractor for Android 17 APEX trees.
+
 ## How it fits into 50 MB
 
 Emulators run a whole phone: a kernel, its drivers, some hundred processes. Tinydroid leaves the phone away and keeps what apps see of it.
