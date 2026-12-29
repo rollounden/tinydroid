@@ -22,9 +22,9 @@ import java.util.*;
 /** Services that have hardware behind them on some phones; here they say that there is none. */
 final class Small {
     public abstract static class Auth extends IAuthService.Stub {
-        public int canAuthenticate(String pkg, int user, int kinds) { return BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE; }
+        public int canAuthenticate(String pkg, int user, int kinds, int extra) { return BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE; }
         /** Whoever asks for a finger all the same hears it, too, instead of waiting for ever. */
-        public void authenticate(IBinder token, long session, int user, IBiometricServiceReceiver r, String pkg, Bundle b) throws RemoteException { r.onError(0, BiometricConstants.BIOMETRIC_ERROR_HW_NOT_PRESENT, 0); }
+        public long authenticate(IBinder token, long session, int user, IBiometricServiceReceiver r, String pkg, android.hardware.biometrics.PromptInfo info) throws RemoteException { r.onError(0, BiometricConstants.BIOMETRIC_ERROR_HW_NOT_PRESENT, 0); return 0L; }
     }
 
     /** Nobody manages this device, so nothing is laid down for an app; it gets an empty Bundle, never none */
@@ -45,13 +45,19 @@ final class Small {
     public abstract static class Slices extends android.app.slice.ISliceManager.Stub {
         public android.app.slice.SliceSpec[] getPinnedSpecs(android.net.Uri u, String pkg) { throw new IllegalStateException("Slice " + u + " not pinned"); }
         public android.net.Uri[] getPinnedSlices(String pkg) { return new android.net.Uri[0]; }
-        public int checkSlicePermission(android.net.Uri u, String pkg, String auth, int pid, int uid, String[] auto) { return uid == Pm.UID ? 0 : -1; }
+        public int checkSlicePermission(android.net.Uri u, String pkg, int pid, int uid, String[] auto) { return uid == Pm.UID ? 0 : -1; }
     }
     /** Nothing here can shake: whoever asks about effects gets an answer for each */
-    public abstract static class Shake extends IVibratorService.Stub {
-        public boolean hasVibrator() { return false; }
-        public int[] areEffectsSupported(int[] e) { int[] r = new int[e.length]; Arrays.fill(r, Vibrator.VIBRATION_EFFECT_SUPPORT_NO); return r; }
-        public boolean[] arePrimitivesSupported(int[] p) { return new boolean[p.length]; }
+    public abstract static class Shake extends IVibratorManagerService.Stub {
+        public int getCapabilities() { return 0; }
+        public int[] getVibratorIds() { return new int[0]; }
+        public VibratorInfo getVibratorInfo(int id) { return null; }
+        public boolean isVibrating(int id) { return false; }
+        public void cancelVibrate(int id, IBinder token) { }
+        public void vibrate(int uid, int deviceId, String pkg, CombinedVibration effect, VibrationAttributes attrs, String reason, IBinder token) { }
+        public void performHapticFeedback(int uid, int deviceId, String pkg, int constant, int usage, String reason, int flags, int privFlags) { }
+        public void performHapticFeedbackForInputDevice(int uid, int deviceId, String pkg, int constant, int inputDeviceId, int inputSource, String reason, int flags, int privFlags) { }
+        public boolean setAlwaysOnEffect(int uid, String pkg, int id, CombinedVibration effect, VibrationAttributes attrs) { return false; }
     }
     /** It never gets too warm here. */
     public abstract static class Heat extends IThermalService.Stub {
@@ -73,8 +79,8 @@ final class Small {
     }
     /** An ordinary device, dark or light as the app sees it. */
     public abstract static class Modes extends IUiModeManager.Stub {
-        public int getCurrentModeType() { return Configuration.UI_MODE_TYPE_NORMAL; }
-        public int getNightMode() { return Boot.config().isNightModeActive() ? UiModeManager.MODE_NIGHT_YES : UiModeManager.MODE_NIGHT_NO; }
+        public int getCurrentModeType(int displayId) { return Configuration.UI_MODE_TYPE_NORMAL; }
+        public int getNightMode(int displayId) { return Boot.config().isNightModeActive() ? UiModeManager.MODE_NIGHT_YES : UiModeManager.MODE_NIGHT_NO; }
     }
     /**
      * Forms are filled in by nobody, as on a phone whose owner has chosen no service for that. Views ask in the middle of being laid out and rely on it that there is
@@ -83,7 +89,7 @@ final class Small {
     public abstract static class Fill extends IAutoFillManager.Stub {
         /** Also no, nothing, and the list of nobody */
         private static void no(IResultReceiver r) throws RemoteException { if (r != null) r.send(0, null); }
-        public void addClient(IAutoFillManagerClient c, ComponentName who, int user, IResultReceiver r) throws RemoteException { no(r); }
+        public void addClient(IAutoFillManagerClient c, ComponentName who, int user, IResultReceiver r, boolean extra) throws RemoteException { no(r); }
         public void startSession(IBinder activity, IBinder app, AutofillId id, Rect at, AutofillValue v, int user, boolean calls, int flags, ComponentName who, boolean compat, IResultReceiver r) throws RemoteException { r.send(AutofillManager.NO_SESSION, null); }
         public void restoreSession(int id, IBinder activity, IBinder app, IResultReceiver r) throws RemoteException { no(r); }
         public void isServiceSupported(int user, IResultReceiver r) throws RemoteException { no(r); }
@@ -105,6 +111,7 @@ final class Small {
     /** Where sound goes: the speaker of the device, and nowhere else. */
     public abstract static class Routes extends IMediaRouterService.Stub {
         private static final String ID = "DEFAULT_ROUTE", BY = "com.android.server.media/.SystemMediaRoute2Provider";
+        public List<MediaRoute2Info> getSystemRoutes(String pkg, boolean privileged) { return getSystemRoutes(); }
         public List<MediaRoute2Info> getSystemRoutes() {
             Resources r = Resources.getSystem();
             return new ArrayList<>(Collections.singletonList(new MediaRoute2Info.Builder(ID, r.getText(r.getIdentifier("default_audio_route_name", "string", "android")))
@@ -113,7 +120,7 @@ final class Small {
                 .addFeature(MediaRoute2Info.FEATURE_LIVE_AUDIO).addFeature(MediaRoute2Info.FEATURE_LIVE_VIDEO).addFeature(MediaRoute2Info.FEATURE_LOCAL_PLAYBACK).build()));
         }
         public RoutingSessionInfo getSystemSessionInfo() { return new RoutingSessionInfo.Builder("SYSTEM_SESSION", "").setSystemSession(true).setProviderId(BY).addSelectedRoute(ID).build(); }
-        public void registerRouter2(IMediaRouter2 r, String pkg) { try { r.notifyRoutesAdded(getSystemRoutes()); } catch (RemoteException e) { } }
+        public void registerRouter2(IMediaRouter2 r, String pkg) { try { r.notifyRouterRegistered(getSystemRoutes(), getSystemSessionInfo()); } catch (RemoteException e) { } }
     }
     /** The effects of core/src/fw/effects.rs: kind, name */
     private static final Object[][] EFFECTS = { { AudioEffect.EFFECT_TYPE_EQUALIZER, "Equalizer" }, { AudioEffect.EFFECT_TYPE_BASS_BOOST, "Dynamic Bass Boost" }, { AudioEffect.EFFECT_TYPE_LOUDNESS_ENHANCER, "Loudness Enhancer" }, { AudioEffect.EFFECT_TYPE_DYNAMICS_PROCESSING, "Dynamics Processing" } };

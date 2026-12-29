@@ -41,7 +41,7 @@ final class Sync {
             public void onFinished(SyncResult r) { SyncResult k = r == null ? new SyncResult() : r; h.post(() -> end(Op.this, k)); }
         };
         Op(Place p, Bundle x) { this.p = p; this.x = x; }
-        public void connected(ComponentName n, IBinder b, boolean dead) {
+        public void connected(ComponentName n, IBinder b, android.app.IBinderSession session, boolean dead) {
             if (dead || b == null) { h.post(() -> end(Op.this, null)); return; }
             if (s != null || over) return;
             s = ISyncAdapter.Stub.asInterface(b);

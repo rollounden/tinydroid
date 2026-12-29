@@ -163,8 +163,10 @@ public abstract class Accounts extends IAccountManager.Stub {
     }
 
     // ---- what an app does with its own ----
-    public boolean addAccountExplicitly(Account a, String pass, Bundle more) { return addAccountExplicitlyWithVisibility(a, pass, more, null); }
-    public boolean addAccountExplicitlyWithVisibility(Account a, String pass, Bundle more, Map who) {
+    public boolean addAccountExplicitly(Account a, String pass, Bundle more) { return addAccountExplicitlyWithVisibility(a, pass, more, null, null); }
+    public boolean addAccountExplicitly(Account a, String pass, Bundle more, String pkg) { return addAccountExplicitlyWithVisibility(a, pass, more, null, pkg); }
+    public boolean addAccountExplicitlyWithVisibility(Account a, String pass, Bundle more, Map who) { return addAccountExplicitlyWithVisibility(a, pass, more, who, null); }
+    public boolean addAccountExplicitlyWithVisibility(Account a, String pass, Bundle more, Map who, String pkg) {
         owner(a, "explicitly add");
         if (a.name.length() > 200 || a.type.length() > 200) return false;
         synchronized (this) {
@@ -256,7 +258,7 @@ public abstract class Accounts extends IAccountManager.Stub {
         }
         void end() { if (over) return; over = true; Am.get().unbindService(this); }
         void bad(int code, String why) { if (over) return; end(); try { if (to != null) to.onError(code, why); } catch (RemoteException e) { } }
-        public void connected(ComponentName n, IBinder b, boolean dead) {
+        public void connected(ComponentName n, IBinder b, android.app.IBinderSession s, boolean dead) {
             if (dead || b == null) { bad(AccountManager.ERROR_CODE_REMOTE_EXCEPTION, "disconnected"); return; }
             if (asked) return;
             asked = true;
@@ -293,6 +295,7 @@ public abstract class Accounts extends IAccountManager.Stub {
     public void confirmCredentialsAsUser(IAccountManagerResponse r, Account a, Bundle o, boolean page, int user) { new Talk(r, a.type, page, (s, k) -> s.confirmCredentials(k, a, o), null); }
     public void editProperties(IAccountManagerResponse r, String type, boolean page) { new Talk(r, type, page, (s, k) -> s.editProperties(k, type), null); }
     public void isCredentialsUpdateSuggested(IAccountManagerResponse r, Account a, String token) { new Talk(r, a.type, false, (s, k) -> s.isCredentialsUpdateSuggested(k, a, token), null); }
+    public void hasFeatures(IAccountManagerResponse r, Account a, String[] f, int callingUid, String pkg) throws RemoteException { hasFeatures(r, a, f, pkg); }
     public void hasFeatures(IAccountManagerResponse r, Account a, String[] f, String pkg) throws RemoteException {
         new Talk(r, a.type, false, (s, k) -> s.hasFeatures(k, a, f), b -> { if (b.containsKey(AccountManager.KEY_BOOLEAN_RESULT)) return yes(b.getBoolean(AccountManager.KEY_BOOLEAN_RESULT)); r.onError(AccountManager.ERROR_CODE_INVALID_RESPONSE, "null bundle"); return null; });
     }

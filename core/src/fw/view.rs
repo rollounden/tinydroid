@@ -795,6 +795,7 @@ pub fn register(n: &mut Nats) {
     n.n("nativeGetHandle", |_, a| Ok(sf(a.j(0)).borrow().id));
     n.n("nativeCreateTransaction", |_, _| Ok(crate::handle(0u8)));
     n.n("nativeGetNativeTransactionFinalizer", |_, _| Ok(crate::finalizer::<u8>()));
+    n.n("nativeGetNativeSurfaceControlFinalizer", |_, _| Ok(crate::finalizer::<SurfRc>()));
     n.n("nativeApplyTransaction", |vm, _| { rt_schedule(vm); Ok(0) });
     for s in ["nativeMergeTransaction", "nativeSetAnimationTransaction", "nativeSetEarlyWakeup", "nativeSetEarlyWakeupStart", "nativeSetEarlyWakeupEnd", "nativeSetTransparentRegionHint", "nativeSetColorTransform", "nativeSetColorSpaceAgnostic", "nativeSetFrameRateSelectionPriority", "nativeSetCornerRadius", "nativeSetBackgroundBlurRadius", "nativeSetLayerStack", "nativeClearContentFrameStats", "nativeGetContentFrameStats", "nativeClearAnimationFrameStats", "nativeGetAnimationFrameStats", "nativeSetDisplaySurface", "nativeSetDisplayLayerStack", "nativeSetDisplayProjection", "nativeSetDisplaySize", "nativeDeferTransactionUntil", "nativeDeferTransactionUntilSurface", "nativeSeverChildren", "nativeSetOverrideScalingMode", "nativeSetInputWindowInfo", "nativeSetMetadata", "nativeSyncInputWindows", "nativeSetShadowRadius", "nativeSetGlobalShadowSettings", "nativeSetFrameRate", "nativeSetFixedTransformHint", "nativeSetGeometry", "nativeAcquireFrameRateFlexibilityToken", "nativeReleaseFrameRateFlexibilityToken", "nativeGetProtectedContentSupport", "nativeWriteTransactionToParcel", "nativeReadTransactionFromParcel"] { n.n(s, |_, _| Ok(0)); }
     n.n("nativeSetLayer", |_, a| { let mut s = sf(a.j(2)).borrow_mut(); s.z = a.i(4); s.rel = None; Ok(0) });
@@ -889,9 +890,21 @@ pub fn register(n: &mut Nats) {
 
     n.class("Landroid/graphics/HardwareRenderer;");
     n.n("nCreateRootRenderNode", |_, _| { let mut n = Node::new("root"); n.clip = false; Ok(crate::handle(Rc::new(RefCell::new(n)))) });
-    n.n("nCreateProxy", |_, a| Ok(crate::handle(Proxy { root: node(a.j(2)).clone(), surf: None, stopped: false, opaque: !a.z(0), cb: 0, done: 0, frame: 0, seen: vec![] })));
+    n.n("nCreateProxy", |_, a| { Ok(crate::handle(Proxy { root: node(a.j(1)).clone(), surf: None, stopped: false, opaque: !a.z(0), cb: 0, done: 0, frame: 0, seen: vec![] })) });
     n.n("nDeleteProxy", |vm, a| { let p = *unsafe { Box::from_raw(px(a.j(0))) }; unref_root(&p); vm.drop_global(p.cb); vm.drop_global(p.done); rt_schedule(vm); Ok(0) });
     n.n("nSetSurface", |vm, a| { let p = px(a.j(0)); unref_root(p); let h = native_of(vm, a.r(2), "mNativeObject"); p.surf = if h == 0 { None } else { Some(sf(h).clone()) }; Ok(0) });
+    n.n("nSetSurfaceControl", |_, a| { let p = px(a.j(0)); unref_root(p); let h = a.j(2); p.surf = if h == 0 { None } else { Some(sf(h).clone()) }; Ok(0) });
+    n.n("nSetBLASTBufferQueue", |_, _| Ok(0));
+    n.class("Landroid/graphics/BLASTBufferQueue;");
+    struct Bbq { sc: i64 }
+    fn bbq(h: i64) -> &'static mut Bbq { unsafe { &mut *(h as usize as *mut Bbq) } }
+    n.n("nativeCreate", |_, _| Ok(crate::handle(Bbq { sc: 0 })));
+    n.n("nativeUpdate", |_, a| { bbq(a.j(0)).sc = a.j(2); Ok(0) });
+    n.n("nativeIsSameSurfaceControl", |_, a| Ok((bbq(a.j(0)).sc == a.j(2)) as u64));
+    n.n("nativeGetSurface", |vm, a| { let sc = bbq(a.j(0)).sc; if sc == 0 { return Ok(0); } let c = vm.boot("Landroid/view/Surface;"); let h = crate::handle(sf(sc).clone()); mk(vm, c, "(J)V", &[h as u32, (h >> 32) as u32]) });
+    n.n("nativeDestroy", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Bbq)) }; Ok(0) });
+    for s in ["nativeApplyPendingTransactions", "nativeClearSyncTransaction", "nativeGatherPendingTransactions", "nativeGetLastAcquiredFrameNum", "nativeMergeWithNextTransaction", "nativeSetApplyToken", "nativeSetCornerRadiiCallback", "nativeSetTransactionHangCallback", "nativeSetWaitForBufferReleaseCallback", "nativeStopContinuousSyncTransaction", "nativeSyncNextTransaction"] { n.n(s, |_, _| Ok(0)); }
+    n.class("Landroid/graphics/HardwareRenderer;");
     n.n("nSetOpaque", |_, a| { px(a.j(0)).opaque = a.z(2); Ok(0) });
     n.n("nSetStopped", |vm, a| { let p = px(a.j(0)); p.stopped = a.z(2); if p.stopped { unref_root(p); rt_schedule(vm); } Ok(0) });
     n.n("nPause", |_, _| Ok(0));
@@ -905,7 +918,7 @@ pub fn register(n: &mut Nats) {
     n.n("nSetFrameCompleteCallback", |vm, a| { let g = if a.r(2) == 0 { 0 } else { vm.global(a.r(2)) }; let p = px(a.j(0)); vm.drop_global(p.done); p.done = g; Ok(0) });
     n.n("nAddObserver", |_, a| { if let Some(o) = super::anim::vr::<Rc<RefCell<Observer>>>(a.j(2)) { px(a.j(0)).seen.push(o.clone()); } Ok(0) });
     n.n("nRemoveObserver", |_, a| { if let Some(o) = super::anim::vr::<Rc<RefCell<Observer>>>(a.j(2)) { px(a.j(0)).seen.retain(|x| !Rc::ptr_eq(x, o)); } Ok(0) });
-    n.n("nSyncAndDrawFrame", |vm, a| {
+    n.n("nSyncAndDrawFrame(J[JI)I", |vm, a| {
         let p = px(a.j(0));
         let began = vm.host.now();
         // SYNC_LOST_SURFACE_REWARD_IF_FOUND | SYNC_CONTEXT_IS_STOPPED

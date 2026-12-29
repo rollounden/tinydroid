@@ -213,6 +213,9 @@ pub fn spoken(d: Option<Data>, l: &str) -> String {
 pub fn device(vm: &Vm) -> String { if vm.ext.lang.is_empty() { "en_US".into() } else { vm.ext.lang.clone() } }
 pub fn register(n: &mut Nats) {
     n.class("Llibcore/icu/ICU;");
+    n.n("getIcuVersion", |vm, _| Ok(vm.str_new("78.1") as u64));
+    n.n("getCldrVersion", |vm, _| Ok(vm.str_new("46.0") as u64));
+    n.n("getUnicodeVersion", |vm, _| Ok(vm.str_new("16.0") as u64));
     n.n("initLocaleDataNative", |vm, a| {
         let t = Tag::parse(&vm.str_get(a.r(0)));
         let Some(d) = data(vm) else { return Ok(0) };

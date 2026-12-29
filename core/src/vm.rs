@@ -1195,12 +1195,14 @@ impl Vm {
         // this one makes its message only when somebody asks for it
         if self.cls(c).desc() == b"Landroid/system/ErrnoException;" { let f = self.get_field(e, "functionName") as Ref; if f != 0 { s.push_str(&format!(": {} {}", self.str_get(f), self.get_field(e, "errno") as i32)); } }
         let bt = self.heap.r32(e, self.k.thr_bt);
-        if bt != 0 { for l in self.backtrace_lines(bt).iter().take(24) { s.push_str("\n    at "); s.push_str(l); } }
+        if bt != 0 && self.heap.layouts[self.heap.class_of(bt) as usize].kind == K_PRIM { for l in self.backtrace_lines(bt).iter().take(24) { s.push_str("\n    at "); s.push_str(l); } }
         let ca = self.heap.r32(e, self.k.thr_cause);
         let inner = match self.cls(c).desc() { b"Ljava/lang/ExceptionInInitializerError;" => "exception", b"Ljava/lang/reflect/InvocationTargetException;" => "target", b"Ljava/lang/ClassNotFoundException;" => "ex", _ => "" };
         if !inner.is_empty() {
-            let x = self.get_field(e, inner) as Ref;
-            if x != 0 && x != ca { s.push_str("\n  Caused by: "); let x = self.describe_at(x, depth + 1); s.push_str(&x); }
+            if let Some(f) = self.find_field(c, inner.as_bytes(), None) {
+                let x = self.load(e, f.off(), f.ty()) as Ref;
+                if x != 0 && x != ca { s.push_str("\n  Caused by: "); let x = self.describe_at(x, depth + 1); s.push_str(&x); }
+            }
         }
         if ca != 0 && ca != e { s.push_str("\n  Caused by: "); let x = self.describe_at(ca, depth + 1); s.push_str(&x); }
         s
@@ -1209,8 +1211,7 @@ impl Vm {
         let x = self.mth(m);
         let k = self.cls(x.class);
         let mut s = format!("{}.{}", k.name(), String::from_utf8_lossy(self.mname(m)));
-        // (the methods of a proxy have code of ours in no file)
-        if x.code != 0 && k.dex() != NONE { s.push_str(&format!(":{}", self.dex(x.dex as u32).line_for(x.code, pc))); } else if x.code == 0 { s.push_str(" (native)"); }
+        if x.code != 0 && x.dex != u16::MAX { s.push_str(&format!(":{}", self.dex(x.dex as u32).line_for(x.code, pc))); } else { s.push_str(" (native)"); }
         s
     }
     pub fn backtrace_lines(&self, bt: Ref) -> Vec<String> {

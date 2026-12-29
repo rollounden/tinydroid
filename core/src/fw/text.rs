@@ -354,18 +354,34 @@ pub fn register(n: &mut Nats) {
     n.n("nAddFont", |vm, a| Ok(add(vm, a.j(0), a.r(2), a.i(3), a.i(4), a.i(5))));
     n.n("nAddFontWeightStyle", |vm, a| Ok(add(vm, a.j(0), a.r(2), a.i(3), a.i(4), a.i(5))));
     n.n("nAddAxisValue", |vm, a| { vm.ext.fw.axes.entry(a.j(0) as u64).or_default().push((a.u(2), a.f(3))); Ok(0) });
+    n.class("Landroid/graphics/fonts/Font;");
+    n.n("nGetPackedStyle", |_, a| { let f = unsafe { &*(a.j(0) as usize as *const Rc<Font>) }; Ok(f.weight as u64 & 0xffff | (f.italic as u64) << 16) });
+    n.n("nCloneFont", |_, a| { let f = unsafe { &*(a.j(0) as usize as *const Rc<Font>) }; Ok(crate::handle(f.clone())) });
+    n.n("nNewByteBuffer", |vm, a| {
+        let f = unsafe { &*(a.j(0) as usize as *const Rc<Font>) };
+        let b = vm.arr_bytes(f.d);
+        let c = vm.boot("Ljava/nio/ByteBuffer;");
+        let m = vm.method(c, "wrap", "([B)Ljava/nio/ByteBuffer;");
+        Err(Trap::call(m, &[b]).then(|_, _, r| r.map_err(Trap::Throw), &[], 0))
+    });
+    n.n("nGetFontPath", |vm, a| { let f = unsafe { &*(a.j(0) as usize as *const Rc<Font>) }; Ok(vm.str_new(&f.path) as u64) });
+    n.n("nGetSourceId", |_, a| { let f = unsafe { &*(a.j(0) as usize as *const Rc<Font>) }; Ok(f.id as u64) });
+    n.n("nGetIndex", |_, _| Ok(0));
+    n.n("nGetAxisCount", |_, _| Ok(0));
+    n.n("nGetLocaleList", |vm, _| Ok(vm.str_new("") as u64));
+    n.n("nGetReleaseNativeFont", |_, _| Ok(crate::finalizer::<Rc<Font>>()));
     n.class("Landroid/graphics/fonts/Font$Builder;");
     n.n("nInitBuilder", |_, _| Ok(crate::handle(Axes::new())));
     n.n("nAddAxis", |_, a| { unsafe { &mut *(a.j(0) as usize as *mut Axes) }.push((a.u(2), a.f(3))); Ok(0) });
     n.n("nBuild", |vm, a| {
-        // builder, buffer, path, weight, italic, ttcIndex
+        // builder, buffer, path, locale, weight, italic, ttcIndex
         let p = crate::natives::io::buf_ptr(vm, a.r(2));
         let n = vm.get_field(a.r(2), "capacity") as usize;
         let d: &'static [u8] = unsafe { std::slice::from_raw_parts(p, n) };
         vm.global(a.r(2));
         let s = if a.r(3) == 0 { String::new() } else { vm.str_get(a.r(3)) };
         let ax = *unsafe { Box::from_raw(a.j(0) as usize as *mut Axes) };
-        match font(vm, d, a.i(6).max(0) as usize, &s, Some(a.i(4) as u16), Some(a.z(5))) { Some(f) => { let mut f = varied(vm, f, &ax); if let Some(g) = Rc::get_mut(&mut f) { g.weight = a.i(4) as u16; } Ok(crate::handle(f)) } None => crate::natives::lang::err("Ljava/lang/IllegalArgumentException;", "Failed to create internal object. maybe invalid font data.") }
+        match font(vm, d, a.i(7).max(0) as usize, &s, Some(a.i(5) as u16), Some(a.z(6))) { Some(f) => { let mut f = varied(vm, f, &ax); if let Some(g) = Rc::get_mut(&mut f) { g.weight = a.i(5) as u16; } Ok(crate::handle(f)) } None => crate::natives::lang::err("Ljava/lang/IllegalArgumentException;", "Failed to create internal object. maybe invalid font data.") }
     });
     n.n("nGetReleaseNativeFont", |_, _| Ok(crate::finalizer::<Rc<Font>>()));
     n.class("Landroid/graphics/fonts/FontFamily$Builder;");

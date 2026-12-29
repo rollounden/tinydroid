@@ -17,6 +17,7 @@ public final class Stage {
     private interface Say { void to(ISessionControllerCallback c) throws RemoteException; }
 
     public abstract static class Manager extends ISessionManager.Stub {
+        public ISession createSession(String pkg, String sessionId, ISessionCallback cb, String tag, Bundle info, int user) { return createSession(pkg, cb, tag, info, user); }
         public ISession createSession(String pkg, ISessionCallback cb, String tag, Bundle info, int user) {
             One s = Sys.implement(One.class);
             s.pkg = pkg; s.cb = cb; s.tag = tag; s.info = info; s.desk = Sys.implement(Desk.class); s.desk.s = s;
@@ -25,11 +26,13 @@ public final class Stage {
         }
         private static One of(MediaSession.Token t) { synchronized (all) { for (One s : all) if (t != null && t.getBinder().asBinder() == s.desk) return s; } return null; }
         public void dispatchVolumeKeyEvent(String pkg, String op, boolean system, KeyEvent e, int stream, boolean music) { One s = first(); if (s != null && s.far) far(s, e); else Loud.get().key(e, stream); }
-        public void dispatchVolumeKeyEventToSessionAsSystemService(String pkg, String op, MediaSession.Token t, KeyEvent e) { One s = of(t); if (s != null && s.far) far(s, e); else Loud.get().key(e, AudioManager.USE_DEFAULT_STREAM_TYPE); }
+        public void dispatchVolumeKeyEventToSessionAsSystemService(String pkg, String op, KeyEvent e, MediaSession.Token t) { One s = of(t); if (s != null && s.far) far(s, e); else Loud.get().key(e, AudioManager.USE_DEFAULT_STREAM_TYPE); }
+        public void dispatchVolumeKeyEventToSessionAsSystemService(String pkg, String op, MediaSession.Token t, KeyEvent e) { dispatchVolumeKeyEventToSessionAsSystemService(pkg, op, e, t); }
         private static void far(One s, KeyEvent e) { if (e.getAction() == KeyEvent.ACTION_DOWN) s.desk.adjustVolume(s.pkg, s.pkg, e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP ? 1 : -1, 0); }
         public void dispatchAdjustVolume(String pkg, String op, int stream, int way, int flags) { Loud.get().adjustStreamVolume(stream, way, flags, pkg); }
         public void dispatchMediaKeyEvent(String pkg, boolean system, KeyEvent e, boolean wake) { One s = first(); if (s != null) s.desk.sendMediaButton(pkg, e); }
-        public boolean dispatchMediaKeyEventToSessionAsSystemService(String pkg, MediaSession.Token t, KeyEvent e) { One s = of(t); return s != null && s.desk.sendMediaButton(pkg, e); }
+        public boolean dispatchMediaKeyEventToSessionAsSystemService(String pkg, KeyEvent e, MediaSession.Token t) { One s = of(t); return s != null && s.desk.sendMediaButton(pkg, e); }
+        public boolean dispatchMediaKeyEventToSessionAsSystemService(String pkg, MediaSession.Token t, KeyEvent e) { return dispatchMediaKeyEventToSessionAsSystemService(pkg, e, t); }
         public boolean isTrusted(String pkg, int pid, int uid) { return uid == Pm.UID || uid == android.os.Process.SYSTEM_UID; }
     }
     private static One first() { synchronized (all) { for (One s : all) if (s.active) return s; } return null; }

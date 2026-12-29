@@ -142,10 +142,12 @@ public abstract class Notes extends INotificationManager.Stub {
         if (next != null) rise(next);
     }
     public void cancelToast(String pkg, IBinder t) { Bread b = null; synchronized (toasts) { for (Bread x : toasts) if (x.t == t) b = x; } if (b != null) over(b); }
-    public void enqueueToast(String pkg, IBinder t, ITransientNotification cb, int dur, int disp) {
+    public boolean enqueueToast(String pkg, IBinder t, ITransientNotification cb, int dur, boolean extra, int disp) {
         toast(t, dur, () -> { try { cb.show(new Binder()); } catch (RemoteException e) { } }, () -> { try { cb.hide(); } catch (RemoteException e) { } });
+        return true;
     }
-    public void enqueueTextToast(String pkg, IBinder t, CharSequence text, int dur, int disp, ITransientNotificationCallback cb) {
+    public boolean enqueueTextToast(String pkg, IBinder t, CharSequence text, int dur, boolean extra, int disp, ITransientNotificationCallback cb) {
         toast(t, dur, () -> { Sys.host("toast " + (dur == 1 ? 3500 : 2000) + " " + text); if (cb != null) try { cb.onToastShown(); } catch (RemoteException e) { } }, () -> { Sys.host("toast 0 "); if (cb != null) try { cb.onToastHidden(); } catch (RemoteException e) { } });
+        return true;
     }
 }

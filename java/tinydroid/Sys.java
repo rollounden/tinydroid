@@ -14,6 +14,8 @@ public final class Sys {
     public static native boolean send(InputChannel c, InputEvent e);
     /** Tell that window that a finger has moved: it asks for the moves when it wants them (Wm.moves). False: there is nobody. */
     static native boolean moves(InputChannel c, int source);
+    /** A focus, touch-mode or pointer-capture change for the window behind a channel: 0 focus, 1 touch mode, 2 pointer capture. */
+    static native boolean input(InputChannel c, int what, boolean on);
     /** The number of the window behind a channel */
     static native long channel(InputChannel c);
     /** {width, height, dpi, pictures a second, how it is held: quarters of a turn} */
@@ -44,6 +46,8 @@ public final class Sys {
     static native void pulse(int rate, boolean meter, boolean game);
     /** What is on the screen, a number for every point; null while a picture is being made. */
     static native int[] screen();
+    /** A thing that is not null, for framework code that insists on something to look at. */
+    static Object thing() { return new Object(); }
     /** Ask the host for something: "home", "launch <package>", "title <text>", "ime 1". */
     public static native void host(String cmd);
     /** A text that people read, in the language of the device. English stands in the code and is what the others are found by, in lang/. `{0}` is the place of the first of {with}, and

@@ -60,15 +60,21 @@ public abstract class Jobs extends IJobScheduler.Stub {
                 }
             }
             public boolean completeWork(int id, int n) { synchronized (j) { return j.given.removeIf(w -> w.getWorkId() == n); } }
+            public void handleAbandonedJob(int id) { h.post(() -> end(Run.this, true)); }
+            public void setNotification(int id, int notificationId, android.app.Notification notification, int type) { }
+            public void updateEstimatedNetworkBytes(int id, JobWorkItem item, long download, long upload) { }
+            public void updateTransferredNetworkBytes(int id, JobWorkItem item, long download, long upload) { }
+            public void acknowledgeGetTransferredDownloadBytesMessage(int id, int seq, long bytes) { }
+            public void acknowledgeGetTransferredUploadBytesMessage(int id, int seq, long bytes) { }
         };
-        public void connected(ComponentName n, IBinder b, boolean dead) {
+        public void connected(ComponentName n, IBinder b, android.app.IBinderSession session, boolean dead) {
             if (dead || b == null) { h.post(() -> end(this, true)); return; }
             if (s != null || over) return;
             s = IJobService.Stub.asInterface(b);
             JobInfo i = j.i;
             android.net.Uri[] uris = null; String[] auths = null;
             synchronized (j.seen) { if (!j.seen.isEmpty()) { uris = j.seen.toArray(new android.net.Uri[0]); java.util.LinkedHashSet<String> a = new java.util.LinkedHashSet<>(); for (android.net.Uri u : uris) a.add(u.getAuthority()); auths = a.toArray(new String[0]); j.seen.clear(); } }
-            p = new JobParameters(back, i.getId(), i.getExtras(), i.getTransientExtras(), i.getClipData(), i.getClipGrantFlags(), !i.isPeriodic() && now() >= j.until, uris, auths, null);
+            p = new JobParameters(back.asBinder(), null, i.getId(), i.getExtras(), i.getTransientExtras(), i.getClipData(), i.getClipGrantFlags(), !i.isPeriodic() && now() >= j.until, false, false, uris, auths, null);
             try { s.startJob(p); } catch (RemoteException e) { h.post(() -> end(this, true)); }
         }
     }
@@ -128,13 +134,18 @@ public abstract class Jobs extends IJobScheduler.Stub {
         return JobScheduler.RESULT_SUCCESS;
     }
     private int ids;
+    public int schedule(String pkg, JobInfo i) { return schedule(i); }
     public int schedule(JobInfo i) { return put(i, null); }
+    public int enqueue(String pkg, JobInfo i, JobWorkItem w) { return enqueue(i, w); }
     public int enqueue(JobInfo i, JobWorkItem w) { return put(i, w); }
+    public int scheduleAsPackage(String pkg, JobInfo i, String packageName, int user, String tag) { return scheduleAsPackage(i, packageName, user, tag); }
     public int scheduleAsPackage(JobInfo i, String pkg, int user, String tag) { return put(i, null); }
+    public synchronized void cancel(String pkg, int id) { cancel(id); }
     public synchronized void cancel(int id) { Job j = find(id); if (j != null) { l.remove(j); blind(j); if (j.run != null) stop(j.run); } }
     public synchronized void cancelAll() { for (Job j : new ArrayList<>(l)) cancel(j.i.getId()); }
-    public synchronized ParceledListSlice getAllPendingJobs() { ArrayList<JobInfo> r = new ArrayList<>(); for (Job j : l) r.add(j.i); return new ParceledListSlice<>(r); }
-    public synchronized JobInfo getPendingJob(int id) { Job j = find(id); return j == null ? null : j.i; }
+    public synchronized java.util.Map<String, ParceledListSlice<JobInfo>> getAllPendingJobs() { java.util.HashMap<String, ParceledListSlice<JobInfo>> m = new java.util.HashMap<>(); ArrayList<JobInfo> r = new ArrayList<>(); for (Job j : l) r.add(j.i); m.put(Pm.get().app.packageName, new ParceledListSlice<>(r)); return m; }
+    public ParceledListSlice<JobInfo> getAllPendingJobsInNamespace(String ns) { ArrayList<JobInfo> r = new ArrayList<>(); for (Job j : l) r.add(j.i); return new ParceledListSlice<>(r); }
+    public synchronized JobInfo getPendingJob(String pkg, int id) { Job j = find(id); return j == null ? null : j.i; }
 
     private final Runnable pump = this::pump;
     private void wake(long ms) { h.removeCallbacks(pump); h.postDelayed(pump, ms); }

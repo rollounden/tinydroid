@@ -25,6 +25,34 @@ JARS = ["apex/com.android.art/javalib/" + j for j in ("core-oj.jar", "core-libar
        ["apex/com.android.conscrypt/javalib/conscrypt.jar", "apex/com.android.media/javalib/updatable-media.jar", "apex/com.android.mediaprovider/javalib/framework-mediaprovider.jar",
         "apex/com.android.os.statsd/javalib/framework-statsd.jar", "apex/com.android.permission/javalib/framework-permission.jar", "apex/com.android.sdkext/javalib/framework-sdkextensions.jar",
         "apex/com.android.wifi/javalib/framework-wifi.jar", "apex/com.android.tethering/javalib/framework-tethering.jar"]
+
+def jars_for(S, api):
+    """Class path JARs present in the sysroot for the requested Android API."""
+    if str(api) != "37":
+        missing = [j for j in JARS if not os.path.exists(os.path.join(S, j))]
+        if missing: sys.exit("missing from sysroot: " + ", ".join(missing))
+        return list(JARS)
+    # Android 17: core-icu4j moved to com.android.i18n; ext/framework split into
+    # more jars and several framework pieces now live in APEX modules.
+    cand = ["apex/com.android.art/javalib/" + j for j in ("core-oj.jar", "core-libart.jar", "okhttp.jar", "bouncycastle.jar", "apache-xml.jar")] + \
+           ["apex/com.android.i18n/javalib/core-icu4j.jar"] + \
+           ["system/framework/" + j for j in ("ext.jar", "framework.jar", "telephony-common.jar", "voip-common.jar", "ims-common.jar",
+                                               "framework-graphics.jar", "framework-location.jar", "framework-ondeviceintelligence-platform.jar")] + \
+           ["apex/com.android.conscrypt/javalib/conscrypt.jar", "apex/com.android.media/javalib/updatable-media.jar"]
+    # Include framework jars from APEX modules (connectivity, wifi, tethering, etc.)
+    for mod in sorted(os.listdir(os.path.join(S, "apex"))):
+        jl = os.path.join(S, "apex", mod, "javalib")
+        if not os.path.isdir(jl): continue
+        for f in sorted(os.listdir(jl)):
+            if (f.startswith("framework-") or f == "conscrypt.jar") and f.endswith(".jar"):
+                cand.append(f"apex/{mod}/javalib/{f}")
+    # keep requested order, dedupe, skip missing
+    out = []
+    for j in cand:
+        if j not in out and os.path.exists(os.path.join(S, j)):
+            out.append(j)
+    return out
+
 FONTS = ["Roboto-%s.ttf" % s for s in ("Regular", "Bold", "Medium", "Light", "Thin", "Black", "Italic", "BoldItalic", "MediumItalic", "LightItalic", "ThinItalic", "BlackItalic")] + \
         ["DroidSansMono.ttf", "NotoSansSymbols-Regular-Subsetted.ttf", "NotoSerif-Regular.ttf", "NotoSerif-Bold.ttf", "NotoSerif-Italic.ttf", "NotoSerif-BoldItalic.ttf"]
 
@@ -367,7 +395,19 @@ def main():
     x = re.sub(r'<!--.*?-->', '', x, flags=re.S); x = re.sub(r'<family\b.*?</family>', fam, x, flags=re.S)
     names = set(re.findall(r'<family[^>]* name="([^"]+)"', x)); x = re.sub(r'\s*<alias [^>]*to="([^"]+)"[^>]*/>', lambda m: m.group(0) if m.group(1) in names else '', x)
     open(P('system/etc/fonts.xml'), 'w').write(re.sub(r'\n\s*\n+', '\n', x))
-    for f in FONTS: shutil.copy(os.path.join(S, 'system/fonts', f), P('system/fonts', f))
+    fb = os.path.join(S, 'system/etc/font_fallback.xml')
+    if os.path.exists(fb):
+        y = open(fb).read()
+        y = re.sub(r'<!--.*?-->', '', y, flags=re.S)
+        y = re.sub(r'<family\b.*?</family>', fam, y, flags=re.S)
+        open(P('system/etc/font_fallback.xml'), 'w').write(re.sub(r'\n\s*\n+', '\n', y))
+    fallback = next((x for x in ('Roboto-Regular.ttf', 'GoogleSans-Regular.ttf', 'DroidSans.ttf') if os.path.exists(os.path.join(S, 'system/fonts', x))), None)
+    for f in FONTS:
+        src = os.path.join(S, 'system/fonts', f)
+        if not os.path.exists(src):
+            if fallback is None: sys.exit('missing font ' + f)
+            src = os.path.join(S, 'system/fonts', fallback)
+        shutil.copy(src, P('system/fonts', f))
     print('  %d fonts, %d KiB' % (len(FONTS), sum(os.path.getsize(P('system/fonts', f)) for f in FONTS) >> 10))
     # small things apps look at, code that was part of the platform once, time zones, trust store and the native C library
     for rel in ('system/build.prop', 'system/framework/org.apache.http.legacy.jar'): shutil.copy(os.path.join(S, rel), P(rel))

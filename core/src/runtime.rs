@@ -58,15 +58,12 @@ impl Vm {
         for c in ["Ljava/lang/System;", "Ljava/lang/ref/FinalizerReference;", "Llibcore/util/EmptyArray;"] { let c = self.boot(c); self.init_class(c)?; }
         Ok(())
     }
-    /// The two daemons that matter: clearing references and finalizers.
+    /// The daemons: clearing references and finalizers.
     pub fn start_daemons(&mut self) -> Result<(), String> {
-        for d in ["Ljava/lang/Daemons$ReferenceQueueDaemon;", "Ljava/lang/Daemons$FinalizerDaemon;"] {
-            let c = self.boot(d);
-            self.init_class(c)?;
-            let f = self.static_by_name(c, "INSTANCE");
-            let o = self.static_get(f) as Ref;
-            self.call_virtual(o, "start", "()V", &[])?;
-        }
+        let c = self.boot("Ljava/lang/Daemons;");
+        self.init_class(c)?;
+        let m = self.method(c, "start", "()V");
+        self.run_method(m, &[])?;
         Ok(())
     }
 }

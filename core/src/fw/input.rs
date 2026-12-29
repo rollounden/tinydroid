@@ -229,35 +229,41 @@ pub fn inject(vm: &mut Vm, e: InputEv) {
 
 pub fn register(n: &mut Nats) {
     n.class("Landroid/view/InputChannel;");
-    // mPtr is a channel number shared by both ends of the pair
+    // mPtr is a channel number shared by both ends of the pair (Android 17: long handle)
     n.n("nativeOpenInputChannelPair", |vm, _| {
         vm.ext.fw.chans.push(0);
-        let id = vm.ext.fw.chans.len() as u64;
-        let c = vm.boot("Landroid/view/InputChannel;");
-        let (a, b) = (vm.heap.new_obj(c), vm.heap.new_obj(c));
-        vm.set_field(a, "mPtr", id);
-        vm.set_field(b, "mPtr", id);
-        let ac = vm.array_of(c);
-        Ok(vm.arr_refs(ac, &[a, b]) as u64)
+        let id = vm.ext.fw.chans.len() as i64;
+        Ok(vm.arr_longs(&[id, id]) as u64)
     });
     n.n("nativeDispose", |_, _| Ok(0));
-    n.n("nativeRelease", |_, _| Ok(0));
-    n.n("nativeTransferTo", |vm, a| { let v = vm.get_field(a.r(0), "mPtr"); vm.set_field(a.r(1), "mPtr", v); vm.set_field(a.r(0), "mPtr", 0); Ok(0) });
-    n.n("nativeDup", |vm, a| { let v = vm.get_field(a.r(0), "mPtr"); vm.set_field(a.r(1), "mPtr", v); Ok(0) });
+    n.n("nativeDup", |_, a| Ok(a.j(1) as u64));
+    n.n("nativeIsValid", |vm, a| { let id = a.j(1) as usize; Ok((id > 0 && id <= vm.ext.fw.chans.len()) as u64) });
     n.n("nativeReadFromParcel", |_, _| Ok(0));
     n.n("nativeWriteToParcel", |_, _| Ok(0));
     n.n("nativeGetName", |vm, _| Ok(vm.str_new("channel") as u64));
     n.n("nativeGetToken", |_, _| Ok(0));
+    n.n("nativeGetFinalizer", |_, _| Ok(0));
     n.class("Landroid/view/InputEventReceiver;");
     n.n("nativeInit", |vm, a| {
+        // (WeakReference<InputEventReceiver>, InputChannel, MessageQueue)
+        let wr = a.r(0);
+        let recv = if wr == 0 { 0 } else { vm.heap.r32(wr, vm.heap.referent_off) };
         let id = vm.get_field(a.r(1), "mPtr") as usize;
-        let g = vm.global(a.r(0));
+        let g = vm.global(recv);
         if id == 0 || id > vm.ext.fw.chans.len() { return Ok(0); }
         let old = std::mem::replace(&mut vm.ext.fw.chans[id - 1], g);
         vm.drop_global(old);
         Ok(id as u64)
     });
     n.n("nativeDispose", |vm, a| { let i = a.j(0) as usize - 1; let g = std::mem::take(&mut vm.ext.fw.chans[i]); vm.drop_global(g); Ok(0) });
+    n.n("dispatchInputEvent", |vm, a| {
+        let recv = a.r(0);
+        let ev = a.r(2);
+        let c = vm.boot("Landroid/view/InputEventReceiver;");
+        let m = vm.method(c, "onInputEvent", "(Landroid/view/InputEvent;)V");
+        let m = vm.select(vm.heap.class_of(recv), m);
+        Err(Trap::call(m, &[recv, ev]))
+    });
     // a key that no window wanted stands for another one, perhaps
     n.n("nativeFinishInputEvent", |vm, a| {
         let Some(i) = vm.ext.fw.keys.iter().position(|k| k.0 == a.u(2)) else { return Ok(0) };
@@ -290,6 +296,15 @@ pub fn register(n: &mut Nats) {
         let m = vm.method(c, "onBatchedInputEventPending", "(I)V");
         let m = vm.select(vm.heap.class_of(o), m);
         Err(Trap::call(m, &[o, a.u(1)]).then(|_, _, _| Ok(1), &[], 0))
+    });
+    n.n("input", |vm, a| {
+        let o = ear(vm, a.r(0));
+        if o == 0 { return Ok(0); }
+        let c = vm.boot("Landroid/view/InputEventReceiver;");
+        let name = match a.i(1) { 0 => "onFocusEvent", 1 => "onTouchModeChanged", _ => "onPointerCaptureEvent" };
+        let m = vm.method(c, name, "(Z)V");
+        let m = vm.select(vm.heap.class_of(o), m);
+        Err(Trap::call(m, &[o, a.u(2)]).then(|_, _, _| Ok(1), &[], 0))
     });
     n.n("send", |vm, a| {
         // InputChannel, InputEvent: hand an event to the window behind a channel

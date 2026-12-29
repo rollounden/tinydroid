@@ -78,6 +78,12 @@ pub fn new_fd(vm: &mut Vm, fd: i32) -> Ref {
     let o = vm.heap.new_obj(c);
     let f = vm.field_off(c, "descriptor");
     vm.heap.w32(o, f, fd as u32);
+    // Android 17's FileDescriptor has a lock object and an owner; a native-made one needs both
+    if vm.find_field(c, b"ownerId", None).is_some() { vm.set_field(o, "ownerId", 0); }
+    if vm.find_field(c, b"releaseLock", None).is_some() {
+        let lock = vm.heap.new_obj(vm.k.object);
+        vm.set_field(o, "releaseLock", lock as u64);
+    }
     o
 }
 fn path(vm: &Vm, r: Ref) -> Result<String, Trap> { if r == 0 { err(NPE, "path == null") } else { Ok(vm.str_get(r)) } }
@@ -264,6 +270,12 @@ pub fn register(n: &mut Nats) {
     n.class("Landroid/system/OsConstants;");
     n.n("initConstants", |vm, _| {
         let c = vm.boot("Landroid/system/OsConstants;");
+        for (k, v) in crate::osconst::OS { if let Some(f) = vm.find_field(c, k.as_bytes(), None) { vm.static_set(f, *v as i64 as u64); } }
+        Ok(0)
+    });
+    n.class("Landroid/system/OsConstantsHolder;");
+    n.n("initConstants", |vm, _| {
+        let c = vm.boot("Landroid/system/OsConstantsHolder;");
         for (k, v) in crate::osconst::OS { if let Some(f) = vm.find_field(c, k.as_bytes(), None) { vm.static_set(f, *v as i64 as u64); } }
         Ok(0)
     });
@@ -660,6 +672,9 @@ pub fn register(n: &mut Nats) {
     // ---- java.io ----
     n.class("Ljava/io/FileDescriptor;");
     n.n("isSocket", |vm, a| Ok(vm.ext.files.get(a.i(0)).map_or(false, |f| matches!(f.borrow().kind, FKind::Net(_) | FKind::Unix(_))) as u64));
+    n.n("getAppend", |_, _| Ok(0));
+    n.n("getHandle", |_, a| Ok(a.u(0) as i64 as u64));
+    n.n("initIDs", |_, _| Ok(0));
     n.n("sync", |vm, a| { let fd = fd_int(vm, a.r(0)); match crate::fw::proxy::native(vm, |vm, new| crate::fw::proxy::sync(vm, fd, new))? { Ok(_) => Ok(0), Err(_) => err("Ljava/io/SyncFailedException;", "sync failed") } });
     n.class("Ljava/io/FileInputStream;");
     n.n("available0", |vm, a| { let f = vm.get_field(a.r(0), "fd") as Ref; let fd = fd_int(vm, f); Ok(avail(vm, fd).unwrap_or(0) as u64) });
@@ -748,6 +763,40 @@ pub fn register(n: &mut Nats) {
             Err(()) => err("Ljava/util/zip/DataFormatException;", "invalid stored block lengths"),
         }
     });
+    fn pack_inf(c: usize, p: usize, done: bool, need: bool) -> u64 { (c as u64 & 0x7fff_ffff) | ((p as u64 & 0x7fff_ffff) << 31) | ((done as u64) << 62) | ((need as u64) << 63) }
+    n.n("inflateBytesBytes", |vm, a| {
+        let h = a.j(1); let (ia, io, il, oa, oo, ol) = (a.r(3), a.u(4) as usize, a.u(5) as usize, a.r(6), a.u(7), a.u(8));
+        let input: &[u8] = if ia == 0 { &[] } else { let b = vm.heap.bytes(ia); &b[io.min(b.len())..(io + il).min(b.len())] };
+        let out = vm.cut(oa, oo, ol)?;
+        let i = inf(h);
+        match i.run(input, out) { Ok((c, p, d)) => Ok(pack_inf(c, p, d, i.at == At::Asks)), Err(()) => err("Ljava/util/zip/DataFormatException;", "invalid stored block lengths") }
+    });
+    n.n("inflateBytesBuffer", |vm, a| {
+        let h = a.j(1); let (ia, io, il, oa, ol) = (a.r(3), a.u(4) as usize, a.u(5) as usize, a.j(6), a.u(8) as usize);
+        let input: &[u8] = if ia == 0 { &[] } else { let b = vm.heap.bytes(ia); &b[io.min(b.len())..(io + il).min(b.len())] };
+        let _ = crate::mem::need(oa as usize as *const u8, ol);
+        let out = unsafe { std::slice::from_raw_parts_mut(oa as usize as *mut u8, ol) };
+        let i = inf(h);
+        match i.run(input, out) { Ok((c, p, d)) => Ok(pack_inf(c, p, d, i.at == At::Asks)), Err(()) => err("Ljava/util/zip/DataFormatException;", "invalid stored block lengths") }
+    });
+    n.n("inflateBufferBytes", |vm, a| {
+        let h = a.j(1); let (ia, il, oa, oo, ol) = (a.j(3), a.u(5) as usize, a.r(6), a.u(7), a.u(8));
+        let _ = crate::mem::need(ia as usize as *const u8, il);
+        let input = unsafe { std::slice::from_raw_parts(ia as usize as *const u8, il) };
+        let out = vm.cut(oa, oo, ol)?;
+        let i = inf(h);
+        match i.run(input, out) { Ok((c, p, d)) => Ok(pack_inf(c, p, d, i.at == At::Asks)), Err(()) => err("Ljava/util/zip/DataFormatException;", "invalid stored block lengths") }
+    });
+    n.n("inflateBufferBuffer", |_, a| {
+        let h = a.j(1); let (ia, il, oa, ol) = (a.j(3), a.u(5) as usize, a.j(6), a.u(8) as usize);
+        let _ = crate::mem::need(ia as usize as *const u8, il);
+        let input = unsafe { std::slice::from_raw_parts(ia as usize as *const u8, il) };
+        let _ = crate::mem::need(oa as usize as *const u8, ol);
+        let out = unsafe { std::slice::from_raw_parts_mut(oa as usize as *mut u8, ol) };
+        let i = inf(h);
+        match i.run(input, out) { Ok((c, p, d)) => Ok(pack_inf(c, p, d, i.at == At::Asks)), Err(()) => err("Ljava/util/zip/DataFormatException;", "invalid stored block lengths") }
+    });
+    n.n("setDictionaryBuffer", |vm, a| { let h = a.j(0); let (addr, len) = (a.j(2), a.u(4) as usize); let _ = crate::mem::need(addr as usize as *const u8, len); let d = unsafe { std::slice::from_raw_parts(addr as usize as *const u8, len) }; if inf(h).knows(d) { Ok(0) } else { err("Ljava/lang/IllegalArgumentException;", "") } });
     n.class("Ljava/util/zip/Deflater;");
     fn def(h: i64) -> &'static mut Def { unsafe { &mut *(h as usize as *mut Def) } }
     n.n("init(IIZ)J", |_, a| Ok(crate::handle(Def::new(a.i(0), a.z(2)))));

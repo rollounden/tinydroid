@@ -9,6 +9,7 @@ import android.app.LoadedApk;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.ProviderInfoList;
+import android.content.res.CompatibilityInfo;
 import android.content.res.Configuration;
 import android.os.*;
 import android.util.ArrayMap;
@@ -131,13 +132,13 @@ final class Realm {
                     Locale.setDefault(l); Locale.setDefault(Locale.Category.DISPLAY, show); Locale.setDefault(Locale.Category.FORMAT, form);
                     TimeZone.setDefault(zone);
                     StrictMode.setVmPolicy(strict);
-                    android.os.Process.setStartTimes(since, up);
+                    android.os.Process.setStartTimes(since, up, since, up);
                 };
             }
         }
         Bundle core = new Bundle();
         core.putString("time_12_24", Boot.hours());
-        t.bindApplication(name, i, ProviderInfoList.fromList(new ArrayList<>()), null, null, null, null, null, 0, false, false, false, false, new Configuration(Boot.config()), null, null, core, "unknown", null, null, new long[0]);
+        t.bindApplication(name, i, null, null, false, ProviderInfoList.fromList(new ArrayList<>()), null, null, null, null, null, 0, false, false, false, false, new Configuration(Boot.config()), CompatibilityInfo.DEFAULT_COMPATIBILITY_INFO, null, core, "unknown", null, null, new long[0], new long[0], new long[0], false, null, new FileDescriptor(), 0L, 0L);
         new Handler().post(() -> { Providers.endThreadProviderList(null); r.ready(); });
         Log.i("tinydroid", "process " + name + " (" + r.pid + ") begins");
         synchronized (all) { while (all.size() <= n) all.add(null); all.set(n, r); all.notifyAll(); }

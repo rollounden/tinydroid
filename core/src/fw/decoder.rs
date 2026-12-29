@@ -168,13 +168,15 @@ pub fn register(n: &mut Nats) {
         let m = vm.method(c, "onPartialImage", "(ILjava/lang/Throwable;)V");
         Err(Trap::call(m, &[a.r(2), if cause != 0 { EXCEPTION } else if end == End::Bad { BAD } else { SHORT }, cause]).then(draw, &st, 1).catching())
     });
-    n.class("Landroid/graphics/ColorSpace$Rgb;");
-    n.n("nativeCreate", |vm, a| {
-        // a, b, c, d, e, f, g, and the matrix to XYZ, column by column
-        let m = |k: usize| f32::from_bits(vm.heap.r32(a.r(7), 8 + (k % 3 * 3 + k / 3) as u32 * 4));
-        Ok(crate::handle(Space { m: std::array::from_fn(m), t: [a.f(6), a.f(0), a.f(1), a.f(2), a.f(3), a.f(4), a.f(5)] }))
-    });
-    n.n("nativeGetNativeFinalizer", |_, _| Ok(crate::finalizer::<Space>()));
+    for cls in ["Landroid/graphics/ColorSpace$Rgb;", "Landroid/graphics/ColorSpace$Rgb$Native;"] {
+        n.class(cls);
+        n.n("nativeCreate", |vm, a| {
+            // a, b, c, d, e, f, g, and the matrix to XYZ, column by column
+            let m = |k: usize| f32::from_bits(vm.heap.r32(a.r(7), 8 + (k % 3 * 3 + k / 3) as u32 * 4));
+            Ok(crate::handle(Space { m: std::array::from_fn(m), t: [a.f(6), a.f(0), a.f(1), a.f(2), a.f(3), a.f(4), a.f(5)] }))
+        });
+        n.n("nativeGetNativeFinalizer", |_, _| Ok(crate::finalizer::<Space>()));
+    }
 }
 pub fn space_of(vm: &Vm, id: u8) -> Space { if id >= 100 { vm.ext.fw.spaces.get(id as usize - 100).cloned().unwrap_or(Space::of(0)) } else { Space::of(id) } }
 /// The number for the native side of a ColorSpace.Rgb; 0 is none

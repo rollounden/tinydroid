@@ -184,7 +184,7 @@ fn poll_once(vm: &mut Vm, a: A) -> NRes {
     Err(Trap::Block(Wait::Poll(id)))
 }
 pub fn schedule_vsync(vm: &mut Vm, recv: u32) {
-    let (l, g) = vm.ext.fw.receivers[recv as usize];
+    let (l, g, _) = vm.ext.fw.receivers[recv as usize];
     let at = super::pulse::next_for(vm, l);
     let lo = &mut vm.ext.fw.loopers[l as usize];
     if lo.timers.iter().any(|x| x.1 == g) { return; }
@@ -263,7 +263,12 @@ fn implement(vm: &mut Vm, a: A) -> NRes {
             }
             for m in vm.virtuals(sup) { let x = vm.mth(m); if x.access() & ACC_ABSTRACT != 0 && !sigs.contains(&vm.sig(m)) { sigs.push(vm.sig(m)); todo.push(m); } }
             let desc: &'static [u8] = Box::leak(format!("{}$Auto;", String::from_utf8_lossy(&k.desc()[..k.desc().len() - 1])).into_bytes().into_boxed_slice());
-            let ctor = vm.find_method_sig(sup, Vm::sig_of("<init>", "()V"));
+            // API 37 AIDL stubs take a PermissionEnforcer; their no-argument constructor asks
+            // ActivityThread for the system context, which may still be being built (display
+            // services are needed for it): take the other constructor and a made-by-hand
+            // enforcer, which only needs to hold something that is not null.
+            let pe_sig = Vm::sig_of("<init>", "(Landroid/os/PermissionEnforcer;)V");
+            let ctor = vm.find_method_sig(sup, pe_sig).or_else(|| vm.find_method_sig(sup, Vm::sig_of("<init>", "()V")));
             let own = [base];
             let c = crate::natives::reflect::synth_class(vm, desc, sup, if is_if { &own } else { &[] }, k.loader(), &todo, ctor, auto);
             vm.cls(c).flags |= CF_AUTOSTUB;
@@ -271,7 +276,16 @@ fn implement(vm: &mut Vm, a: A) -> NRes {
             c
         }
     };
-    mk(vm, c, "()V", &[])
+    let pe_sig = Vm::sig_of("<init>", "(Landroid/os/PermissionEnforcer;)V");
+    if vm.find_method_sig(c, pe_sig).is_some() {
+        let pe = vm.boot("Landroid/os/PermissionEnforcer;");
+        let t = vm.t();
+        vm.ensure_init(t, pe)?;
+        let o = vm.heap.new_obj(pe);
+        mk(vm, c, "(Landroid/os/PermissionEnforcer;)V", &[o])
+    } else {
+        mk(vm, c, "()V", &[])
+    }
 }
 /// Allocate an object and run a constructor on it.
 pub fn mk(vm: &mut Vm, c: ClassId, desc: &str, args: &[u32]) -> NRes {
@@ -520,12 +534,18 @@ pub fn register(n: &mut Nats) {
     n.n("write_non_chained", |_, _| Ok(0));
     n.class("Landroid/os/SystemClock;");
     n.n("uptimeMillis", |vm, _| Ok(vm.host.now() / 1_000_000));
+    n.n("uptimeNanos", |vm, _| Ok(vm.host.now()));
     n.n("elapsedRealtime", |vm, _| Ok(vm.host.now() / 1_000_000));
     n.n("elapsedRealtimeNanos", |vm, _| Ok(vm.host.now()));
     fn busy(vm: &Vm) -> u64 { vm.t().ns + vm.host.now().saturating_sub(vm.since) }
     n.n("currentThreadTimeMillis", |vm, _| Ok(busy(vm) / 1_000_000));
     n.n("currentThreadTimeMicro", |vm, _| Ok(busy(vm) / 1000));
     n.n("currentTimeMicro", |vm, _| Ok(vm.host.wall_ms() as u64 * 1000));
+    // API 37 initializes Activity Embedding by reflecting on the window extensions object.
+    // There is nothing to embed here: hand it something that is not null, so it finds no
+    // method and gives up quietly instead of dereferencing a null.
+    n.class("Landroid/window/WindowExtensionsHelper;");
+    n.hook("getExtensions", |vm, _| { let c = vm.boot("Ltinydroid/Sys;"); let m = vm.method(c, "thing", "()Ljava/lang/Object;"); Err(Trap::call(m, &[])) });
     n.class("Landroid/os/SystemProperties;");
     n.n("native_get(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", |vm, a| { let k = vm.str_get(a.r(0)); Ok(match prop(vm, &k) { Some(v) if !v.is_empty() => vm.str_new(&v), _ => a.r(1) } as u64) });
     n.n("native_get_int(Ljava/lang/String;I)I", |vm, a| { let k = vm.str_get(a.r(0)); Ok(prop(vm, &k).and_then(|v| v.parse::<i32>().ok()).unwrap_or(a.i(1)) as u32 as u64) });
@@ -544,6 +564,35 @@ pub fn register(n: &mut Nats) {
     n.n("setxattr", |_, _| Ok(0));
     n.class("Landroid/app/ActivityThread;");
     for s in ["nPurgePendingResources", "nDumpGraphicsInfo", "nInitZygoteChildHeapProfiling"] { n.n(s, |_, _| Ok(0)); }
+    // Android 17 hands the app a shared-memory block with per-process system values. There is no
+    // real mapping here: keep a number that is never zero, and answer with our own values.
+    n.class("Lcom/android/internal/os/ApplicationSharedMemory;");
+    n.n("nativeMap", |_, _| Ok(1));
+    n.n("nativeCreate", |_, _| Ok(-1i32 as u32 as u64));
+    n.n("nativeDupAsReadOnly", |_, _| Ok(-1i32 as u32 as u64));
+    n.n("nativeInit", |_, _| Ok(0));
+    n.n("nativeUnmap", |_, _| Ok(0));
+    n.n("nativeReadSystemFeaturesCache", |vm, _| Ok(vm.arr_ints(&[0i32; 191]) as u64));
+    n.n("nativeWriteSystemFeaturesCache", |_, _| Ok(0));
+    n.n("nativeGetCurrentAnimatorScale", |_, _| Ok(1.0f32.to_bits() as u64));
+    n.n("nativeSetCurrentAnimatorScale", |_, _| Ok(0));
+    n.n("nativeGetIsDeviceUpgrading", |_, _| Ok(0));
+    n.n("nativeSetIsDeviceUpgrading", |_, _| Ok(0));
+    n.n("nativeGetLatestNetworkTimeUnixEpochMillisAtZeroElapsedRealtimeMillis", |_, _| Ok(0));
+    n.n("nativeSetLatestNetworkTimeUnixEpochMillisAtZeroElapsedRealtimeMillis", |_, _| Ok(0));
+    n.n("nativeGetSystemNonceBlock", |_, _| Ok(0));
+    n.class("Ldalvik/system/BaseDexClassLoader;");
+    n.n("computeClassLoaderContextsNative", |vm, _| Ok(vm.arr_strs(&[]) as u64));
+    for cls in ["Ldalvik/system/ApplicationRuntime;", "Ldalvik/system/VMRuntime;"] {
+        n.class(cls);
+        n.n("getBaseApkOptimizationInfo", |vm, _| {
+            let c = vm.boot("Ldalvik/system/DexFile$OptimizationInfo;");
+            let s = vm.str_new("verify");
+            mk(vm, c, "(Ljava/lang/String;Ljava/lang/String;)V", &[s, 0])
+        });
+    }
+    n.class("Landroid/os/PermissionEnforcer;");
+    n.hook("fromContext(Landroid/content/Context;)Landroid/os/PermissionEnforcer;", |vm, _| { let c = vm.boot("Landroid/os/PermissionEnforcer;"); mk(vm, c, "()V", &[]) });
     n.class("Landroid/app/Activity;");
     n.n("getDlWarning", |_, _| Ok(0));
     n.class("Landroid/os/SELinux;");
@@ -653,10 +702,22 @@ pub fn register(n: &mut Nats) {
     n.n("nativeWake", |vm, a| { let l = a.j(0) as u32; vm.ext.fw.loopers[l as usize].woken = true; wake_looper(vm, l); Ok(0) });
     n.n("nativeIsPolling", |vm, a| Ok(vm.ext.fw.loopers[a.j(0) as usize].polling as u64));
     n.n("nativeSetFileDescriptorEvents", |vm, a| { let l = a.j(0) as u32; listen(vm, l, a.i(2), a.u(3)); wake_looper(vm, l); Ok(0) });
+    n.n("nativeSetSkipEpollWaitForZeroTimeout", |_, _| Ok(0));
 
     n.class("Landroid/view/DisplayEventReceiver;");
-    n.n("nativeInit", |vm, a| { let g = vm.global(a.r(0)); let l = vm.get_field(a.r(1), "mPtr") as u32; if vm.ext.fw.receivers.is_empty() { vm.ext.fw.receivers.push((0, 0)); } vm.ext.fw.receivers.push((l, g)); Ok(vm.ext.fw.receivers.len() as u64 - 1) });
-    n.n("nativeDispose", |vm, a| { let (l, g) = vm.ext.fw.receivers[a.j(0) as usize]; if g != 0 { vm.ext.fw.loopers[l as usize].timers.retain(|t| t.1 != g); vm.drop_global(g); vm.ext.fw.receivers[a.j(0) as usize].1 = 0; } Ok(0) });
+    n.n("nativeInit", |vm, a| {
+        // (WeakReference<DisplayEventReceiver>, WeakReference<VsyncEventData>, MessageQueue, int, long)
+        let wr = a.r(0);
+        let g = if wr == 0 { 0 } else { vm.global(wr) };
+        let l = vm.get_field(a.r(2), "mPtr") as u32;
+        if vm.ext.fw.receivers.is_empty() { vm.ext.fw.receivers.push((0, 0, 0)); }
+        let vg = if a.r(1) == 0 { 0 } else { vm.global(a.r(1)) };
+        vm.ext.fw.receivers.push((l, g, vg));
+        Ok(vm.ext.fw.receivers.len() as u64 - 1)
+    });
+    n.n("nativeDispose", |vm, a| { let (l, g, v) = vm.ext.fw.receivers[a.j(0) as usize]; if g != 0 { vm.ext.fw.loopers[l as usize].timers.retain(|t| t.1 != g); vm.drop_global(g); vm.ext.fw.receivers[a.j(0) as usize].1 = 0; } if v != 0 { vm.drop_global(v); vm.ext.fw.receivers[a.j(0) as usize].2 = 0; } Ok(0) });
+    n.n("nativeGetLatestVsyncEventData", |vm, a| { let (_, _, v) = vm.ext.fw.receivers[a.j(0) as usize]; if v == 0 { return Ok(0); } let w = vm.globals[v as usize]; Ok(vm.heap.r32(w, vm.heap.referent_off) as u64) });
+    n.n("nativeGetDisplayEventReceiverFinalizer", |_, _| Ok(crate::finalizer::<u8>()));
     n.n("nativeScheduleVsync", |vm, a| { schedule_vsync(vm, a.j(0) as u32); Ok(0) });
 
     // the time between two beats as it is, whatever the app is told about the screen (Prefs.hz)

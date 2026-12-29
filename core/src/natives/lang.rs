@@ -380,6 +380,8 @@ pub fn register(n: &mut Nats) {
         Ok(vm.str_utf16(&v) as u64)
     });
     n.q("fastSubstring", |vm, a| Ok(substring(vm, a.r(0), a.u(1), a.u(2)) as u64));
+    n.q("fillBytesLatin1", |vm, a| { let s = a.r(0); let d = a.r(1); let o = a.u(2) as usize; let b = vm.str_bytes(s).to_vec(); for (k, v) in b.iter().enumerate() { vm.heap.w8(d, 8 + (o + k) as u32, *v); } Ok(0) });
+    n.q("fillBytesUTF16", |vm, a| { let s = a.r(0); let d = a.r(1); let o = a.u(2) as usize; for k in 0..vm.str_len(s) as usize { vm.heap.w16(d, 8 + (o + k * 2) as u32, vm.str_at(s, k as u32)); } Ok(0) });
     n.q("getCharsNoCheck", |vm, a| {
         let (s, b, e, d, o) = (a.r(0), a.u(1), a.u(2), a.r(3), a.u(4));
         for i in b..e { vm.heap.w16(d, 8 + (o + i - b) * 2, vm.str_at(s, i)); }
@@ -440,6 +442,23 @@ pub fn register(n: &mut Nats) {
         let s = a.r(0);
         if s == 0 { return err(NPE, "toCopy == null"); }
         Ok(if vm.str_wide(s) { let v = vm.str_units(s); vm.str_utf16(v) } else { let v = vm.str_bytes(s); vm.str_latin1(v) } as u64)
+    });
+    n.q("newStringFromUtf16Bytes([BII)Ljava/lang/String;", |vm, a| {
+        let (b, o, c) = (a.r(0), a.i(1), a.i(2));
+        if b == 0 { return err(NPE, "data == null"); }
+        let d = vm.heap.bytes(b);
+        if o < 0 || c < 0 || (o + c) as usize > d.len() { return err(SIOOBE, format!("length={}; offset={o}; count={c}", d.len())); }
+        let d = &d[o as usize..(o + c) as usize];
+        let u: Vec<u16> = d.chunks_exact(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect();
+        Ok(vm.str_utf16(&u) as u64)
+    });
+    n.q("newStringFromUtf8Bytes([BII)Ljava/lang/String;", |vm, a| {
+        let (b, o, c) = (a.r(0), a.i(1), a.i(2));
+        if b == 0 { return err(NPE, "data == null"); }
+        let d = vm.heap.bytes(b);
+        if o < 0 || c < 0 || (o + c) as usize > d.len() { return err(SIOOBE, format!("length={}; offset={o}; count={c}", d.len())); }
+        let u: Vec<u16> = String::from_utf8_lossy(&d[o as usize..(o + c) as usize]).encode_utf16().collect();
+        Ok(vm.str_utf16(&u) as u64)
     });
     n.q("newStringFromBytes([BIILjava/nio/charset/Charset;)Ljava/lang/String;", |vm, a| {
         let (b, o, c, cs) = (a.r(0), a.i(1), a.i(2), a.r(3));
@@ -520,6 +539,7 @@ pub fn register(n: &mut Nats) {
     // ---- Thread ----
     n.class("Ljava/lang/Thread;");
     n.l("currentThread", |vm, _| Ok(vm.t().peer as u64));
+    n.l("currentCarrierThread", |vm, _| Ok(vm.t().peer as u64));
     n.l("getNativeTid", |vm, _| Ok(vm.tid() as u64));
     n.n("holdsLock", |vm, a| if a.r(0) == 0 { err(NPE, "object == null") } else { Ok(vm.holds(vm.t().id, a.r(0)) as u64) });
     n.n("interrupt0", |vm, a| {
@@ -547,6 +567,7 @@ pub fn register(n: &mut Nats) {
     });
     n.n("setNativeName", |vm, a| { let s = vm.str_get(a.r(1)); if let Some(t) = thread_of(vm, a.r(0)) { t.name = s; } Ok(0) });
     n.n("setPriority0", |vm, a| { if let Some(t) = thread_of(vm, a.r(0)) { t.nice = nice(a.i(1)); } Ok(0) });
+    n.n("nicenessForPriority", |_, a| Ok(nice(a.i(0)) as u32 as u64));
     n.n("sleep(Ljava/lang/Object;JI)V", |vm, a| {
         let t = vm.t();
         if t.nstate == 0 {
@@ -616,9 +637,11 @@ pub fn register(n: &mut Nats) {
     n.n("newNonMovableArray", |vm, a| { let c = vm.class_from_mirror(a.r(1)); let c = vm.array_of(c); vm.make_room(c, a.u(2))?; Ok(vm.heap.new_pinned(c, a.u(2)) as u64) });
     n.n("addressOf", |vm, a| Ok(vm.heap.ptr(a.r(1)) as u64 + 8));
     n.n("runHeapTasks", |_, _| Err(Trap::Block(Wait::Never)));
+    n.n("getSdkVersionNative", |_, _| Ok(37));
+    n.n("getIntSystemProperty", |vm, a| { let k = if a.r(0) == 0 { String::new() } else { vm.str_get(a.r(0)) }; Ok(vm.props.iter().find(|p| p.0 == k).and_then(|p| p.1.parse::<i32>().ok()).unwrap_or(a.i(1)) as u32 as u64) });
     n.n("requestConcurrentGC", |vm, _| { vm.heap.gc_request = true; Ok(0) });
     n.n("concurrentGC", |vm, _| { vm.heap.gc_request = true; Ok(0) });
-    for s in ["registerNativeAllocation(J)V", "registerNativeAllocation(I)V", "registerNativeFree(J)V", "registerNativeFree(I)V", "notifyNativeAllocationsInternal", "nativeSetTargetHeapUtilization", "setDisabledCompatChangesNative",
+    for s in ["registerNativeAllocation(J)V", "registerNativeAllocation(I)V", "registerNativeFree(J)V", "registerNativeFree(I)V", "notifyNativeAllocationsInternal", "nativeSetTargetHeapUtilization", "setTargetSdkVersionNative", "setDisabledCompatChangesNative", "getFullGcCount", "onPostCleanup", "getSystemDaemonNiceness", "setSystemDaemonNiceness", "setPosixNicenessInternal",
         "clampGrowthLimit", "clearGrowthLimit", "disableJitCompilation", "startJitCompilation", "startHeapTaskProcessor", "stopHeapTaskProcessor", "trimHeap", "requestHeapTrim", "updateProcessState", "registerAppInfo", "registerSensitiveThread",
         "setHiddenApiExemptions", "setHiddenApiAccessLogSamplingRate", "setDedupeHiddenApiWarnings", "setProcessPackageName", "setProcessDataDirectory", "setSystemDaemonThreadPriority", "preloadDexCaches", "notifyStartupCompleted", "bootCompleted", "resetJitCounters", "isJavaDebuggable", "isNativeDebuggable", "isCheckJniEnabled", "didPruneDalvikCache", "hasBootImageSpaces", "doNotInitializeInAot"] {
         n.n(s, |_, _| Ok(0));
@@ -637,6 +660,8 @@ pub fn register(n: &mut Nats) {
     n.class("Ljava/lang/ref/Reference;");
     n.l("getReferent", |vm, a| Ok(vm.heap.r32(a.r(0), vm.heap.referent_off) as u64));
     n.l("get", |vm, a| Ok(vm.heap.r32(a.r(0), vm.heap.referent_off) as u64));
+    n.n("refersTo0", |vm, a| Ok((vm.heap.r32(a.r(0), vm.heap.referent_off) == a.r(1)) as u64));
+    n.n("clear0", |vm, a| { vm.heap.w32(a.r(0), vm.heap.referent_off, 0); Ok(0) });
     n.n("clearReferent", |vm, a| { vm.heap.w32(a.r(0), vm.heap.referent_off, 0); Ok(0) });
     n.class("Ljava/lang/ref/FinalizerReference;");
     n.n("getReferent", |vm, a| Ok(vm.heap.r32(a.r(0), vm.heap.referent_off) as u64));
@@ -733,6 +758,27 @@ pub fn register(n: &mut Nats) {
     let _ = for_name as fn(&mut Vm, Ref, bool, Ref) -> NRes;
     n.class("Ljava/lang/Class;");
     n.n("classForName", |vm, a| for_name(vm, a.r(0), a.z(1), a.r(2)));
+    n.n("getSimpleNameNative", |vm, a| {
+        let k = vm.class_from_mirror(a.r(0));
+        let n = vm.cls(k).name();
+        let s = n.rsplit('$').next().unwrap_or(&n);
+        let s = if s.chars().next().map_or(true, |c| c.is_ascii_digit()) { "" } else { s };
+        Ok(vm.str_new(s) as u64)
+    });
+    n.n("ensureExtDataPresent0", |vm, a| {
+        let c = vm.boot("Ldalvik/system/ClassExt;");
+        let t = vm.t();
+        vm.ensure_init(t, c)?;
+        let o = vm.heap.new_obj(c);
+        if a.r(0) != 0 { vm.set_field(a.r(0), "extData", o as u64); }
+        Ok(o as u64)
+    });
+    n.class("Landroid/os/Trace;");
+    n.n("nativeIsTagEnabled", |_, _| Ok(0));
+    n.class("Landroid/content/res/XmlBlock;");
+    n.n("nativeGetFlagInfo", |_, _| Ok(0));
+    n.class("Landroid/content/res/AssetManager;");
+    n.n("nativeGetThemeFreeFunction", |_, _| Ok(0));
 }
 fn jpow(x: f64, y: f64) -> f64 {
     if y.is_nan() || (y.is_infinite() && x.abs() == 1.0) { return f64::NAN; }
@@ -743,24 +789,41 @@ fn set_static(vm: &mut Vm, n: &str, v: Ref) {
     let f = vm.static_by_name(c, n);
     vm.static_set(f, v as u64);
 }
-/// `sb.append(String)` on the char[] that AbstractStringBuilder keeps.
+/// `sb.append(String)` on the compact byte[] that Android 17's AbstractStringBuilder keeps.
 fn sb_append(vm: &mut Vm, sb: Ref, s: Ref) -> NRes {
     let s = if s == 0 { vm.str_latin1(b"null") } else { s };
-    let (ov, oc) = (vm.k.sb_value, vm.k.sb_count);
-    let n = vm.str_len(s);
-    let cnt = vm.heap.r32(sb, oc);
-    let mut v = vm.heap.r32(sb, ov);
-    let cap = vm.heap.len(v);
-    if cnt + n > cap {
-        let nv = vm.new_array(vm.k.c_arr, (cap * 2 + 2).max(cnt + n))?;
-        unsafe { std::ptr::copy_nonoverlapping(vm.heap.ptr(v).add(8), vm.heap.ptr(nv).add(8), cnt as usize * 2); }
-        vm.heap.wref(sb, ov, nv);
+    let n = vm.str_len(s) as usize;
+    let count = vm.heap.r32(sb, vm.k.sb_count) as usize;
+    let coder = vm.heap.r8(sb, vm.field_off(vm.heap.class_of(sb), "coder")) as u8;
+    let wide = vm.str_wide(s);
+    let newcoder = coder | wide as u8;
+    let need = (count + n) << newcoder;
+    let mut v = vm.heap.r32(sb, vm.k.sb_value);
+    let oldcap = vm.heap.len(v) as usize;
+    if newcoder != coder || need > oldcap {
+        let oldchars = oldcap >> coder;
+        let newchars = (oldchars * 2 + 2).max(count + n);
+        let nv = vm.new_array(vm.k.b_arr, (newchars << newcoder) as u32)?;
+        if count > 0 {
+            if newcoder == 0 {
+                unsafe { std::ptr::copy_nonoverlapping(vm.heap.ptr(v).add(8), vm.heap.ptr(nv).add(8), count); }
+            } else if coder == 0 {
+                for i in 0..count { vm.heap.w16(nv, 8 + (i * 2) as u32, vm.heap.r8(v, 8 + i as u32) as u16); }
+            } else {
+                unsafe { std::ptr::copy_nonoverlapping(vm.heap.ptr(v).add(8), vm.heap.ptr(nv).add(8), count * 2); }
+            }
+        }
+        vm.heap.wref(sb, vm.k.sb_value, nv);
+        if newcoder != coder { vm.set_field(sb, "coder", newcoder as u64); }
         v = nv;
     }
-    let p = unsafe { vm.heap.ptr(v).add(8 + cnt as usize * 2) as *mut u16 };
-    if vm.str_wide(s) { for (i, &c) in vm.str_units(s).iter().enumerate() { unsafe { p.add(i).write_unaligned(c) } } }
-    else { for (i, &c) in vm.str_bytes(s).iter().enumerate() { unsafe { p.add(i).write_unaligned(c as u16) } } }
-    vm.heap.w32(sb, oc, cnt + n);
+    if newcoder == 0 {
+        let src = vm.str_bytes(s).to_vec();
+        unsafe { std::ptr::copy_nonoverlapping(src.as_ptr(), vm.heap.ptr(v).add(8 + count), n); }
+    } else {
+        for i in 0..n { vm.heap.w16(v, 8 + ((count + i) * 2) as u32, vm.str_at(s, i as u32)); }
+    }
+    vm.heap.w32(sb, vm.k.sb_count, (count + n) as u32);
     Ok(sb as u64)
 }
 

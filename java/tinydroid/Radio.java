@@ -45,8 +45,9 @@ final class Radio {
             return i;
         }
         public int calculateSignalLevel(int rssi) { int n = 0; for (int x : new int[] { -88, -77, -66, -55 }) if (rssi >= x) n++; return n; }
-        public DhcpInfo getDhcpInfo() {
-            DhcpInfo d = new DhcpInfo();
+        public android.net.DhcpInfo getDhcpInfo(String pkg) { return getDhcpInfo(); }
+        public android.net.DhcpInfo getDhcpInfo() {
+            android.net.DhcpInfo d = new android.net.DhcpInfo();
             if (!Misc.online()) return d;
             d.ipAddress = number(IP); d.gateway = d.serverAddress = number(GATE); d.netmask = number("255.255.255.0"); d.leaseDuration = 86400;
             for (java.net.InetAddress a : names()) if (a instanceof java.net.Inet4Address) { if (d.dns1 == 0) d.dns1 = number(a.getHostAddress()); else if (d.dns2 == 0) d.dns2 = number(a.getHostAddress()); }
@@ -54,6 +55,7 @@ final class Radio {
         }
         public boolean is5GHzBandSupported() { return true; }
         /** Nobody can connect to this device. */
+        public int startLocalOnlyHotspot(ILocalOnlyHotspotCallback cb, String pkg, String feat, SoftApConfiguration c, android.os.Bundle b, boolean z) { return WifiManager.LocalOnlyHotspotCallback.ERROR_GENERIC; }
         public int startLocalOnlyHotspot(ILocalOnlyHotspotCallback cb, String pkg, String feat, SoftApConfiguration c) { return WifiManager.LocalOnlyHotspotCallback.ERROR_GENERIC; }
     }
 
@@ -65,7 +67,7 @@ final class Radio {
             ArrayList<SubscriptionInfo> l = new ArrayList<>();
             if (!in() || Pm.get().perm(android.Manifest.permission.READ_PHONE_STATE, pkg) != 0) return l;
             String n = SystemProperties.get("gsm.sim.operator.numeric"), who = SystemProperties.get("gsm.sim.operator.alpha");
-            l.add(new SubscriptionInfo(1, "", 0, who, who, SubscriptionManager.NAME_SOURCE_CARRIER, 0xFF00796B, "", 0, Bitmap.createBitmap(48, 48, Bitmap.Config.ALPHA_8), n.substring(0, 3), n.substring(3), SystemProperties.get("gsm.sim.operator.iso-country"), false, null, ""));
+            l.add(new SubscriptionInfo.Builder().setId(1).setMcc(n.substring(0, 3)).setMnc(n.substring(3)).setCarrierName(who).setDisplayName(who).setDisplayNameSource(SubscriptionManager.NAME_SOURCE_CARRIER).setIconTint(0xFF00796B).setNumber("").setSimSlotIndex(0).setIcon(Bitmap.createBitmap(48, 48, Bitmap.Config.ALPHA_8)).setCountryIso(SystemProperties.get("gsm.sim.operator.iso-country")).setEmbedded(false).build());
             return l;
         }
         public int getSimStateForSlotIndex(int s) { return s != 0 ? TelephonyManager.SIM_STATE_UNKNOWN : in() ? TelephonyManager.SIM_STATE_LOADED : TelephonyManager.SIM_STATE_ABSENT; }
@@ -79,13 +81,15 @@ final class Radio {
         public int getSlotIndex(int sub) { return in() && sub == 1 ? 0 : SubscriptionManager.INVALID_SIM_SLOT_INDEX; }
         /** There is one phone, whether or not there is a card in it. */
         public int getPhoneId(int sub) { return 0; }
-        public int[] getSubId(int slot) { return slot == 0 && in() ? new int[] { 1 } : null; }
+        public int getSubId(int slot) { return slot == 0 && in() ? 1 : -1; }
         public int[] getActiveSubIdList(boolean seen) { return in() ? new int[] { 1 } : new int[0]; }
         public boolean isActiveSubId(int sub, String pkg, String feat) { return in() && sub == 1; }
         public boolean isSubscriptionEnabled(int sub) { return in() && sub == 1; }
+        public int getActiveSubInfoCount(String pkg, String feat, boolean b) { return all(pkg).size(); }
         public int getActiveSubInfoCount(String pkg, String feat) { return all(pkg).size(); }
         public int getActiveSubInfoCountMax() { return 1; }
         public int getAllSubInfoCount(String pkg, String feat) { return all(pkg).size(); }
+        public List<SubscriptionInfo> getActiveSubscriptionInfoList(String pkg, String feat, boolean b) { return all(pkg); }
         public List<SubscriptionInfo> getActiveSubscriptionInfoList(String pkg, String feat) { return all(pkg); }
         public List<SubscriptionInfo> getAllSubInfoList(String pkg, String feat) { return all(pkg); }
         public SubscriptionInfo getActiveSubscriptionInfo(int sub, String pkg, String feat) { for (SubscriptionInfo i : all(pkg)) if (i.getSubscriptionId() == sub) return i; return null; }
@@ -96,11 +100,19 @@ final class Radio {
     public abstract static class Traffic extends INetworkStatsService.Stub {
         /** Bytes received, packets received, bytes sent, packets sent */
         private static long of(int type) { return type < 0 || type > 3 ? TrafficStats.UNSUPPORTED : Sys.traffic()[type]; }
+        private static android.net.connectivity.android.net.netstats.StatsResult stats() {
+            long[] n = Sys.traffic();
+            return new android.net.connectivity.android.net.netstats.StatsResult(n[0], n[1], n[2], n[3]);
+        }
+        public android.net.connectivity.android.net.netstats.StatsResult getTotalStats() { return stats(); }
+        public android.net.connectivity.android.net.netstats.StatsResult getUidStats(int uid) { return uid == Pm.UID ? stats() : new android.net.connectivity.android.net.netstats.StatsResult(0, 0, 0, 0); }
+        public android.net.connectivity.android.net.netstats.StatsResult getIfaceStats(String iface) { return "wlan0".equals(iface) ? stats() : new android.net.connectivity.android.net.netstats.StatsResult(0, 0, 0, 0); }
         public long getTotalStats(int type) { return of(type); }
         public long getUidStats(int uid, int type) { return uid == Pm.UID ? of(type) : TrafficStats.UNSUPPORTED; }
         public long getIfaceStats(String iface, int type) { return "wlan0".equals(iface) ? of(type) : 0; }
         public INetworkStatsSession openSession() { return Sys.implement(Look.class); }
         public INetworkStatsSession openSessionForUsageStats(int flags, String pkg) { return openSession(); }
+        public DataUsageRequest registerUsageCallback(String pkg, DataUsageRequest r, android.net.connectivity.android.net.netstats.IUsageCallback cb) { return new DataUsageRequest(1, r.template, r.thresholdInBytes); }
         public DataUsageRequest registerUsageCallback(String pkg, DataUsageRequest r, Messenger m, IBinder b) { return new DataUsageRequest(1, r.template, r.thresholdInBytes); }
 
         abstract static class Look extends INetworkStatsSession.Stub {
@@ -108,8 +120,8 @@ final class Radio {
                 NetworkStats s = new NetworkStats(to - from, 1);
                 long[] n = Sys.traffic();
                 int rule = t == null ? 0 : t.getMatchRule();
-                if (rule == NetworkTemplate.MATCH_WIFI || rule == NetworkTemplate.MATCH_WIFI_WILDCARD)
-                    s.insertEntry(new NetworkStats.Entry(null, Pm.UID, NetworkStats.SET_DEFAULT, NetworkStats.TAG_NONE, n[0], n[1], n[2], n[3], 0));
+                if (rule == NetworkTemplate.MATCH_WIFI)
+                    s.insertEntry(new NetworkStats.Entry(null, Pm.UID, NetworkStats.SET_DEFAULT, NetworkStats.TAG_NONE, 0, 0, 0, n[0], n[1], n[2], n[3], 0));
                 return s;
             }
             private static NetworkStatsHistory history(NetworkTemplate t, long from, long to) {
@@ -157,18 +169,25 @@ final class Radio {
             String[] none = new String[0];
             TetheringCallbackStartedParcel p = new TetheringCallbackStartedParcel();
             p.tetheredClients = new ArrayList<>();
-            p.config = new TetheringConfigurationParcel(); p.config.subId = -1;
-            p.config.tetherableUsbRegexs = p.config.tetherableWifiRegexs = p.config.tetherableBluetoothRegexs = p.config.legacyDhcpRanges = p.config.defaultIPv4DNS = p.config.provisioningApp = none; p.config.preferredUpstreamIfaceTypes = new int[0];
-            p.states = new TetherStatesParcel(); p.states.availableList = p.states.tetheredList = p.states.localOnlyList = p.states.erroredIfaceList = none; p.states.lastErrorList = new int[0];
+            p.config = new TetheringConfigurationParcel();
+            p.config.tetherableUsbRegexs = p.config.tetherableWifiRegexs = p.config.tetherableBluetoothRegexs = p.config.legacyDhcpRanges = p.config.provisioningApp = none;
+            p.states = new TetherStatesParcel(); p.states.availableList = p.states.tetheredList = p.states.localOnlyList = p.states.erroredIfaceList = new TetheringInterface[0]; p.states.lastErrorList = new int[0];
             c.onCallbackStarted(p);
         }
         private static void no(IIntResultListener l) throws RemoteException { l.onResult(TetheringManager.TETHER_ERROR_UNSUPPORTED); }
+        public void isTetheringSupported(String pkg, String x, IIntResultListener l) throws RemoteException { no(l); }
         public void isTetheringSupported(String pkg, IIntResultListener l) throws RemoteException { no(l); }
+        public void tether(String i, String pkg, String x, IIntResultListener l) throws RemoteException { no(l); }
         public void tether(String i, String pkg, IIntResultListener l) throws RemoteException { no(l); }
+        public void untether(String i, String pkg, String x, IIntResultListener l) throws RemoteException { no(l); }
         public void untether(String i, String pkg, IIntResultListener l) throws RemoteException { no(l); }
+        public void setUsbTethering(boolean on, String pkg, String x, IIntResultListener l) throws RemoteException { no(l); }
         public void setUsbTethering(boolean on, String pkg, IIntResultListener l) throws RemoteException { no(l); }
+        public void startTethering(TetheringRequestParcel r, String pkg, String x, IIntResultListener l) throws RemoteException { no(l); }
         public void startTethering(TetheringRequestParcel r, String pkg, IIntResultListener l) throws RemoteException { no(l); }
+        public void stopTethering(int type, String pkg, String x, IIntResultListener l) throws RemoteException { no(l); }
         public void stopTethering(int type, String pkg, IIntResultListener l) throws RemoteException { no(l); }
+        public void stopAllTethering(String pkg, String x, IIntResultListener l) throws RemoteException { no(l); }
         public void stopAllTethering(String pkg, IIntResultListener l) throws RemoteException { no(l); }
     }
 }
