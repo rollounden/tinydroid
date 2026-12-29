@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.*;
+import android.content.pm.pkg.FrameworkPackageUserState;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.ArrayMap;
@@ -25,7 +26,7 @@ public abstract class Pm extends IPackageManager.Stub {
     static final int UID = 10085;
     /** (to read one takes long, and several may be read at the same time) */
     final java.util.Map<String, PackageParser.Package> pkgs = java.util.Collections.synchronizedMap(new ArrayMap<>());
-    final PackageUserState st = new PackageUserState();
+    final FrameworkPackageUserState st = FrameworkPackageUserState.DEFAULT;
     final java.util.Map<ComponentName, Integer> enabled = java.util.Collections.synchronizedMap(new ArrayMap<>());
     PackageParser.Package app;
     long installed;
@@ -75,7 +76,7 @@ public abstract class Pm extends IPackageManager.Stub {
         a.flags |= ApplicationInfo.FLAG_INSTALLED;
         if ((a.targetSdkVersion < 28 || wants(p.usesLibraries) || wants(p.usesOptionalLibraries)) && new File(HTTP_JAR).exists()) {
             p.usesLibraryFiles = new String[] { HTTP_JAR };
-            p.usesLibraryInfos = new ArrayList<>(java.util.Arrays.asList(new SharedLibraryInfo(HTTP_JAR, null, null, HTTP, SharedLibraryInfo.VERSION_UNDEFINED, SharedLibraryInfo.TYPE_BUILTIN, new VersionedPackage("android", 0L), null, null)));
+            p.usesLibraryInfos = new ArrayList<>(java.util.Arrays.asList(new SharedLibraryInfo(HTTP_JAR, null, null, HTTP, SharedLibraryInfo.VERSION_UNDEFINED, SharedLibraryInfo.TYPE_BUILTIN, new VersionedPackage("android", 0L), null, null, false)));
         }
         a.seInfo = "default";
         a.initForUser(0);
@@ -238,7 +239,7 @@ public abstract class Pm extends IPackageManager.Stub {
         if ((flags & (PackageManager.GET_SIGNATURES | PackageManager.GET_SIGNING_CERTIFICATES)) != 0) {
             PackageParser.Package q = new PackageParser.Package(a.pkg);
             sign(q, a.file);
-            if (q.mSigningDetails.signatures != null) { if ((flags & PackageManager.GET_SIGNATURES) != 0) p.signatures = q.mSigningDetails.signatures.clone(); if ((flags & PackageManager.GET_SIGNING_CERTIFICATES) != 0) p.signingInfo = new SigningInfo(q.mSigningDetails); }
+            if (q.mSigningDetails.signatures != null) { if ((flags & PackageManager.GET_SIGNATURES) != 0) p.signatures = q.mSigningDetails.signatures.clone(); if ((flags & PackageManager.GET_SIGNING_CERTIFICATES) != 0) p.signingInfo = new SigningInfo(new SigningDetails(q.mSigningDetails.signatures, q.mSigningDetails.signatureSchemeVersion, q.mSigningDetails.publicKeys, q.mSigningDetails.pastSigningCertificates)); }
         }
         return p;
     }
@@ -431,7 +432,9 @@ public abstract class Pm extends IPackageManager.Stub {
         public ApplicationInfo getApplicationInfo(String from, String pkg, int flags, android.os.UserHandle u) { return get().getApplicationInfo(pkg, flags, 0); }
         public boolean isPackageEnabled(String from, String pkg, android.os.UserHandle u) { return get().pkg(pkg) != null; }
         public boolean isActivityEnabled(String from, ComponentName n, android.os.UserHandle u) { return get().getActivityInfo(n, 0, 0) != null; }
+        public void showAppDetailsAsUser(android.os.IBinder token, android.app.IApplicationThread c, String from, String feat, ComponentName n, android.graphics.Rect at, android.os.Bundle o, android.os.UserHandle u) { showAppDetailsAsUser(c, from, feat, n, at, o, u); }
         public void showAppDetailsAsUser(android.app.IApplicationThread c, String from, String feat, ComponentName n, android.graphics.Rect at, android.os.Bundle o, android.os.UserHandle u) { Atm.get().start(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", n.getPackageName(), null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), null, null, -1, null, o); }
+        public void startActivityAsUser(android.os.IBinder token, android.app.IApplicationThread c, String from, String feat, ComponentName n, android.graphics.Rect at, android.os.Bundle o, android.os.UserHandle u) { startActivityAsUser(c, from, feat, n, at, o, u); }
         public void startActivityAsUser(android.app.IApplicationThread c, String from, String feat, ComponentName n, android.graphics.Rect at, android.os.Bundle o, android.os.UserHandle u) { Atm.get().start(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(n).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), null, null, -1, null, o); }
     }
     List<ResolveInfo> receivers(Intent i, String type, int flags) { ArrayList<ResolveInfo> l = new ArrayList<>(); if (app != null) find(app.receivers, i, type, flags, l, act); return l; }
@@ -454,4 +457,28 @@ public abstract class Pm extends IPackageManager.Stub {
     public ResolveInfo resolveService(Intent i, String type, int flags, int user) { List<ResolveInfo> l = services(i, type, flags); return l.isEmpty() ? null : l.get(0); }
     public ParceledListSlice queryContentProviders(String proc, int uid, int flags, String key) { return new ParceledListSlice<>(app == null ? new ArrayList<ProviderInfo>() : providers()); }
     public PermissionGroupInfo getPermissionGroupInfo(String n, int f) { return null; }
+    // Android 17 flags are long and some calls gained userId/key parameters
+    public ApplicationInfo getApplicationInfo(String n, long flags, int user) { return getApplicationInfo(n, (int) flags, user); }
+    public PackageInfo getPackageInfo(String n, long flags, int user) { return getPackageInfo(n, (int) flags, user); }
+    public PackageInfo getPackageInfoVersioned(VersionedPackage v, long flags, int user) { return getPackageInfoVersioned(v, (int) flags, user); }
+    public int[] getPackageGids(String n, long flags, int user) { return getPackageGids(n, (int) flags, user); }
+    public PackageInfoList getInstalledPackages(long flags, int user) { return new PackageInfoList((java.util.List<PackageInfo>) getInstalledPackages((int) flags, user).getList()); }
+    public ParceledListSlice getInstalledApplications(long flags, int user) { return getInstalledApplications((int) flags, user); }
+    public ParceledListSlice getPackagesHoldingPermissions(String[] some, long flags, int user) { return getPackagesHoldingPermissions(some, (int) flags, user); }
+    public int getPackageUid(String n, long flags, int user) { return getPackageUid(n, (int) flags, user); }
+    public int checkSignatures(String a, String b, int user) { return checkSignatures(a, b); }
+    public InstallSourceInfo getInstallSourceInfo(String n, int user) { return getInstallSourceInfo(n); }
+    public void setComponentEnabledSetting(ComponentName c, int s, int flags, int user, String callingPackage) { setComponentEnabledSetting(c, s, flags, user); }
+    public ActivityInfo getActivityInfo(ComponentName c, long flags, int user) { return getActivityInfo(c, (int) flags, user); }
+    public ActivityInfo getReceiverInfo(ComponentName c, long flags, int user) { return getReceiverInfo(c, (int) flags, user); }
+    public ServiceInfo getServiceInfo(ComponentName c, long flags, int user) { return getServiceInfo(c, (int) flags, user); }
+    public ProviderInfo getProviderInfo(ComponentName c, long flags, int user) { return getProviderInfo(c, (int) flags, user); }
+    public ProviderInfo resolveContentProvider(String auth, long flags, int user) { return resolveContentProvider(auth, (int) flags, user); }
+    public ParceledListSlice queryIntentActivities(Intent i, String type, long flags, int user) { return queryIntentActivities(i, type, (int) flags, user); }
+    public ParceledListSlice queryIntentReceivers(Intent i, String type, long flags, int user) { return queryIntentReceivers(i, type, (int) flags, user); }
+    public ParceledListSlice queryIntentServices(Intent i, String type, long flags, int user) { return queryIntentServices(i, type, (int) flags, user); }
+    public ParceledListSlice queryIntentContentProviders(Intent i, String type, long flags, int user) { return queryIntentContentProviders(i, type, (int) flags, user); }
+    public ResolveInfo resolveIntent(Intent i, String type, long flags, int user) { return resolveIntent(i, type, (int) flags, user); }
+    public ResolveInfo resolveService(Intent i, String type, long flags, int user) { return resolveService(i, type, (int) flags, user); }
+    public ParceledListSlice queryContentProviders(String proc, int uid, long flags, String key) { return queryContentProviders(proc, uid, (int) flags, key); }
 }

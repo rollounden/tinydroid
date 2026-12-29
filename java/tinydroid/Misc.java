@@ -15,6 +15,7 @@ import android.os.storage.*;
 import android.view.*;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodInfo;
+import com.android.internal.inputmethod.*;
 import com.android.internal.view.*;
 import java.io.File;
 import java.util.ArrayList;
@@ -27,11 +28,14 @@ public final class Misc {
     static boolean online() { return SystemProperties.getBoolean("tinydroid.net", true); }
 
     public abstract static class Display extends IDisplayManager.Stub {
+        protected Display() { }
+        protected Display(PermissionEnforcer e) { super(e); }
         private static final List<IDisplayManagerCallback> ears = new java.util.concurrent.CopyOnWriteArrayList<>();
         public void registerCallback(IDisplayManagerCallback c) { ears.add(c); }
         /** It has other sizes now, or stands another way. */
-        static void changed() { tell(0, DisplayManagerGlobal.EVENT_DISPLAY_CHANGED); }
+        static void changed() { tell(0, DisplayManagerGlobal.EVENT_DISPLAY_BASIC_CHANGED); }
         static void tell(int id, int what) { for (IDisplayManagerCallback c : ears) try { c.onDisplayEvent(id, what); } catch (RemoteException e) { } }
+        public int[] getDisplayIds(boolean includeDisabled) { return getDisplayIds(); }
         public int[] getDisplayIds() { return Boards.ids(); }
         static DisplayInfo sized(int id, int w, int h, int dpi) {
             DisplayInfo i = new DisplayInfo();
@@ -53,6 +57,7 @@ public final class Misc {
             return i;
         }
         public Point getStableDisplaySize() { int[] d = Sys.display(); return new Point(d[d[4] & 1], d[1 - (d[4] & 1)]); }
+        public android.hardware.OverlayProperties getOverlaySupport() { return android.hardware.OverlayProperties.getDefault(); }
         public WifiDisplayStatus getWifiDisplayStatus() { return new WifiDisplayStatus(); }
         public int createVirtualDisplay(VirtualDisplayConfig c, IVirtualDisplayCallback cb, android.media.projection.IMediaProjection p, String pkg) { return Boards.make(c, cb); }
         public void resizeVirtualDisplay(IVirtualDisplayCallback cb, int w, int h, int dpi) { Boards.resize(cb, w, h, dpi); }
@@ -61,7 +66,7 @@ public final class Misc {
     }
     public abstract static class Input extends IInputManager.Stub {
         public int[] getInputDeviceIds() { return new int[] { -1, 1 }; }
-        public void requestPointerCapture(IBinder window, boolean on) { Wm.get().capture(window, on); }
+        public void requestPointerCapture(IBinder window, int mode) { Wm.get().capture(window, mode != 0); }
         /** An app may send something to its own windows. Tests that run in it are not the app. */
         public boolean injectInputEvent(InputEvent e, int mode) { if (Probe.now != null) Probe.robot(); return Wm.get().inject(e, mode); }
         public InputDevice getInputDevice(int id) {
@@ -83,8 +88,8 @@ public final class Misc {
         static UserInfo me() { return new UserInfo(0, "Owner", UserInfo.FLAG_PRIMARY | UserInfo.FLAG_ADMIN); }
         public UserInfo getUserInfo(int u) { return u == 0 ? me() : null; }
         public UserInfo getPrimaryUser() { return me(); }
-        public List<UserInfo> getUsers(boolean a, boolean b, boolean c) { ArrayList<UserInfo> l = new ArrayList<>(); l.add(me()); return l; }
-        public List<UserInfo> getProfiles(int u, boolean e) { return getUsers(false, false, false); }
+        public List<UserInfo> getUsers(boolean excludePartial) { ArrayList<UserInfo> l = new ArrayList<>(); l.add(me()); return l; }
+        public List<UserInfo> getProfiles(int u, boolean e) { return getUsers(false); }
         public int[] getProfileIds(int u, boolean e) { return new int[] { 0 }; }
         public boolean isUserRunning(int u) { return true; }
         public boolean isUserUnlocked(int u) { return true; }
@@ -97,7 +102,7 @@ public final class Misc {
         public boolean isInteractive() { return true; }
         public boolean isWakeLockLevelSupported(int l) { return true; }
         public PowerSaveState getPowerSaveState(int t) { return new PowerSaveState.Builder().setBatterySaverEnabled(false).setGlobalBatterySaverEnabled(false).build(); }
-        public float getBrightnessConstraint(int c) { return c == 0 ? 0f : c == 1 ? 1f : 0.5f; }
+        public float getBrightnessConstraint(int c, int displayId) { return c == 0 ? 0f : c == 1 ? 1f : 0.5f; }
     }
     public abstract static class Net extends IConnectivityManager.Stub {
         static final Network N = new Network(100);
@@ -112,7 +117,7 @@ public final class Misc {
         public Network getNetworkForType(int t) { return t == 1 ? getActiveNetwork() : null; }
         public Network[] getAllNetworks() { boolean v = Vpn.config() != null; return online() ? v ? new Network[] { N, Vpn.N } : new Network[] { N } : v ? new Network[] { Vpn.N } : new Network[0]; }
         static NetworkCapabilities caps() { NetworkCapabilities c = new NetworkCapabilities(); c.addTransportType(NetworkCapabilities.TRANSPORT_WIFI); for (int k : new int[] { 12, 13, 14, 15, 11, 16, 18, 19, 20, 21 }) c.addCapability(k); c.setLinkDownstreamBandwidthKbps(50000); c.setLinkUpstreamBandwidthKbps(20000); return c; }
-        public NetworkCapabilities getNetworkCapabilities(Network n, String pkg) { return Vpn.N.equals(n) ? Vpn.config() != null ? Vpn.caps() : null : online() ? caps() : null; }
+        public NetworkCapabilities getNetworkCapabilities(Network n, String pkg, String tag) { return Vpn.N.equals(n) ? Vpn.config() != null ? Vpn.caps() : null : online() ? caps() : null; }
         public LinkProperties getLinkProperties(Network n) { return Vpn.N.equals(n) ? Vpn.config() != null ? Vpn.link() : null : Radio.link(); }
         /** Without `now` the question is whether the app `was` may already, otherwise who it is to be from now on. */
         public boolean prepareVpn(String was, String now, int user) { if (was != null && now == null) return was.equals(Vpn.holder()); return now == null || now.equals(Vpn.holder()); }
@@ -134,8 +139,8 @@ public final class Misc {
             } catch (RemoteException e) { }
             return r;
         }
-        public NetworkRequest requestNetwork(NetworkCapabilities c, Messenger m, int to, IBinder b, int legacy, String pkg) { return ask(c, m, c == null ? NetworkRequest.Type.TRACK_DEFAULT : NetworkRequest.Type.REQUEST); }
-        public NetworkRequest listenForNetwork(NetworkCapabilities c, Messenger m, IBinder b, String pkg) { return ask(c, m, NetworkRequest.Type.LISTEN); }
+        public NetworkRequest requestNetwork(int asUid, NetworkCapabilities c, int to, Messenger m, int timeout, IBinder b, int legacy, int flags, String pkg, String tag, int displayId) { return ask(c, m, c == null ? NetworkRequest.Type.TRACK_DEFAULT : NetworkRequest.Type.REQUEST); }
+        public NetworkRequest listenForNetwork(NetworkCapabilities c, Messenger m, IBinder b, int flags, String pkg, String tag, int displayId) { return ask(c, m, NetworkRequest.Type.LISTEN); }
     }
     /** Nobody saves data here, so an app may load what it likes in the background, too */
     public abstract static class Policy extends INetworkPolicyManager.Stub { public int getRestrictBackgroundByCaller() { return ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED; } }
@@ -156,13 +161,21 @@ public final class Misc {
         }
         private void set(ClipData c) { ClipData n = copy(c); CharSequence t = text(n); byte[] b = t == null ? null : t.toString().getBytes(); synchronized (this) { d = n; known = true; if (b == null) F.delete(); else Apps.write(F, b); } for (IOnPrimaryClipChangedListener l : ears) try { l.dispatchPrimaryClipChanged(); } catch (RemoteException e) { } }
         public void setPrimaryClip(ClipData c, String p, int u) { set(c); }
+        public void setPrimaryClip(ClipData c, String p, String tag, int u, int dev) { set(c); }
         public void clearPrimaryClip(String p, int u) { set(null); }
+        public void clearPrimaryClip(String p, String tag, int u, int dev) { set(null); }
         public ClipData getPrimaryClip(String p, int u) { return copy(clip()); }
+        public ClipData getPrimaryClip(String p, String tag, int u, int dev) { return copy(clip()); }
         public ClipDescription getPrimaryClipDescription(String p, int u) { ClipData c = clip(); return c == null ? null : c.getDescription(); }
+        public ClipDescription getPrimaryClipDescription(String p, String tag, int u, int dev) { ClipData c = clip(); return c == null ? null : c.getDescription(); }
         public boolean hasPrimaryClip(String p, int u) { return clip() != null; }
+        public boolean hasPrimaryClip(String p, String tag, int u, int dev) { return clip() != null; }
         public boolean hasClipboardText(String p, int u) { CharSequence t = text(clip()); return t != null && t.length() > 0; }
+        public boolean hasClipboardText(String p, String tag, int u, int dev) { CharSequence t = text(clip()); return t != null && t.length() > 0; }
         public void addPrimaryClipChangedListener(IOnPrimaryClipChangedListener l, String p, int u) { ears.add(l); }
+        public void addPrimaryClipChangedListener(IOnPrimaryClipChangedListener l, String p, String tag, int u, int dev) { ears.add(l); }
         public void removePrimaryClipChangedListener(IOnPrimaryClipChangedListener l, String p, int u) { ears.removeIf(x -> x.asBinder() == l.asBinder()); }
+        public void removePrimaryClipChangedListener(IOnPrimaryClipChangedListener l, String p, String tag, int u, int dev) { ears.removeIf(x -> x.asBinder() == l.asBinder()); }
     }
     public abstract static class Phone extends com.android.internal.telephony.ITelephony.Stub {
         public int getActivePhoneTypeForSlot(int s) { return 1; }
@@ -186,29 +199,40 @@ public final class Misc {
         }
     }
     public abstract static class Ime extends IInputMethodManager.Stub {
-        static IInputContext ic;
+        static IRemoteInputConnection ic;
         static EditorInfo ei;
         static IBinder client;
+        static int session;
+        abstract static class Session extends IInputMethodSession.Stub {
+            public void invalidateInput(EditorInfo e, IRemoteInputConnection c, int s) { if (c != null) ic = c; session = s; }
+            public void finishInput() { ic = null; }
+            public void finishSession() { ic = null; }
+        }
+        private static final Session sessionObj = Sys.implement(Session.class);
+        static void request(boolean visible) {
+            if (visible == shown) return;
+            shown = visible;
+            Sys.host(visible ? "ime 1" : "ime 0");
+            typing();
+        }
         /** Somebody writes text, into a field for it or because the app has asked for a keyboard. Otherwise the keys of the computer are those of a keyboard for games. */
         private static boolean typing, field, shown;
         private static void typing() { boolean t = field || shown; if (t != typing) { typing = t; Sys.host("typing " + (t ? 1 : 0)); } }
-        public List<InputMethodInfo> getInputMethodList(int u) { return new ArrayList<>(); }
-        public List<InputMethodInfo> getEnabledInputMethodList(int u) { return new ArrayList<>(); }
-        public InputBindResult startInputOrWindowGainedFocus(int reason, IInputMethodClient c, IBinder w, int f, int soft, int wf, EditorInfo a, IInputContext x, int miss, int sdk) {
+        public InputMethodInfoSafeList getInputMethodList(int u, int d) { return InputMethodInfoSafeList.create(new ArrayList<>()); }
+        public InputMethodInfoSafeList getEnabledInputMethodList(int u) { return InputMethodInfoSafeList.create(new ArrayList<>()); }
+        public void startInputOrWindowGainedFocus(int reason, IInputMethodClient c, IBinder w, int f, int soft, int wf, EditorInfo a, IRemoteInputConnection x, IRemoteAccessibilityInputConnection ax, IRemoteComputerControlInputConnection cx, int sdk, int user, ResultReceiver r, boolean wantVisible, int seq) {
             // who takes no text gets keys. Views of games often say that they take some, but not that they are a field for it (2: IS_TEXT_EDITOR)
             // an input method that works on something for another field has to forget it
             if (a != null && half) { half = false; Sys.host("typing 1"); }
-            if (a != null) { ic = x; ei = a; field = x != null && a.inputType != 0 && (f & 2) != 0; shown &= x != null && a.inputType != 0; typing(); }
+            if (a != null) { ic = x; session = 0; ei = a; field = x != null && a.inputType != 0 && (f & 2) != 0; shown = field; typing(); }
             if (c != null && client != c.asBinder()) { client = c.asBinder(); try { c.setActive(true, false); } catch (RemoteException e) { } }
             if (a == null || a.inputType == 0) Sys.host("ime 0");
-            return new InputBindResult(InputBindResult.ResultCode.SUCCESS_WAITING_IME_SESSION, null, null, "tinydroid/.Ime", 1, null);
+            if (c != null) try { c.onStartInputResult(new InputBindResult(InputBindResult.ResultCode.SUCCESS_WAITING_IME_SESSION, sessionObj, null, null, "tinydroid/.Ime", seq, false), seq); } catch (RemoteException e) { }
         }
-        public boolean showSoftInput(IInputMethodClient c, IBinder w, int f, ResultReceiver r) { Sys.host("ime 1"); shown = true; typing(); if (r != null) r.send(2, null); return true; }
-        public boolean hideSoftInput(IInputMethodClient c, IBinder w, int f, ResultReceiver r) { Sys.host("ime 0"); shown = false; typing(); if (r != null) r.send(3, null); return true; }
-        static boolean commit(String s) { half = false; if (ic == null) return false; try { ic.commitText(s, 1); return true; } catch (RemoteException e) { return false; } }
+        static boolean commit(String s) { half = false; if (ic == null) return false; try { ic.commitText(new InputConnectionCommandHeader(session), s, 1); return true; } catch (RemoteException e) { return false; } }
         private static boolean half;
-        static void compose(String s) { if (ic == null || s.isEmpty() && !half) return; half = !s.isEmpty(); try { ic.setComposingText(s, 1); if (!half) ic.finishComposingText(); } catch (RemoteException e) { } }
-        static boolean action() { if (ic == null || ei == null) return false; int k = ei.imeOptions & EditorInfo.IME_MASK_ACTION; if (k == 0 || k == 1 || (ei.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return false; try { ic.performEditorAction(k); return true; } catch (RemoteException e) { return false; } }
+        static void compose(String s) { if (ic == null || s.isEmpty() && !half) return; half = !s.isEmpty(); try { ic.setComposingText(new InputConnectionCommandHeader(session), s, 1); if (!half) ic.finishComposingText(new InputConnectionCommandHeader(session)); } catch (RemoteException e) { } }
+        static boolean action() { if (ic == null || ei == null) return false; int k = ei.imeOptions & EditorInfo.IME_MASK_ACTION; if (k == 0 || k == 1 || (ei.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return false; try { ic.performEditorAction(new InputConnectionCommandHeader(session), k); return true; } catch (RemoteException e) { return false; } }
     }
     /** There is no wallpaper, but apps cut a picture to the size that one would have: as wide and as high as the longer side of the display */
     abstract static class Wall extends android.app.IWallpaperManager.Stub {
@@ -222,12 +246,12 @@ public final class Misc {
         public StorageVolume[] getVolumeList(int uid, String pkg, int flags) {
             File f = new File("/storage/emulated/0");
             f.mkdirs();
-            return new StorageVolume[] { new StorageVolume("emulated;0", f, f, tr("Internal shared storage"), true, false, true, false, 0L, UserHandle.of(0), null, Environment.MEDIA_MOUNTED) };
+            return new StorageVolume[] { new StorageVolume("emulated;0", f, f, tr("Internal shared storage"), true, false, true, false, false, 0L, UserHandle.of(0), null, null, Environment.MEDIA_MOUNTED) };
         }
-        public VolumeInfo[] getVolumes(int flags) {
-            VolumeInfo v = new VolumeInfo(VolumeInfo.ID_EMULATED_INTERNAL + ";0", VolumeInfo.TYPE_EMULATED, null, null), p = new VolumeInfo(VolumeInfo.ID_PRIVATE_INTERNAL, VolumeInfo.TYPE_PRIVATE, null, null);
-            v.state = p.state = VolumeInfo.STATE_MOUNTED; v.path = v.internalPath = "/storage/emulated"; v.mountUserId = 0; v.mountFlags = VolumeInfo.MOUNT_FLAG_PRIMARY | VolumeInfo.MOUNT_FLAG_VISIBLE; p.path = p.internalPath = "/data";
-            return new VolumeInfo[] { p, v };
+        public android.os.storage.VolumeInfo[] getVolumes(int flags) {
+            android.os.storage.VolumeInfo v = new android.os.storage.VolumeInfo(android.os.storage.VolumeInfo.ID_EMULATED_INTERNAL + ";0", android.os.storage.VolumeInfo.TYPE_EMULATED, null, null), p = new android.os.storage.VolumeInfo(android.os.storage.VolumeInfo.ID_PRIVATE_INTERNAL, android.os.storage.VolumeInfo.TYPE_PRIVATE, null, null);
+            v.state = p.state = android.os.storage.VolumeInfo.STATE_MOUNTED; v.path = v.internalPath = "/storage/emulated"; v.mountUserId = 0; v.mountFlags = android.os.storage.VolumeInfo.MOUNT_FLAG_PRIMARY | android.os.storage.VolumeInfo.MOUNT_FLAG_VISIBLE_FOR_READ | android.os.storage.VolumeInfo.MOUNT_FLAG_VISIBLE_FOR_WRITE; p.path = p.internalPath = "/data";
+            return new android.os.storage.VolumeInfo[] { p, v };
         }
         public long lastMaintenance() { return 0; }
         // files whose contents an app makes while they are read
@@ -267,9 +291,9 @@ public final class Misc {
         public ParceledListSlice getUriPermissions(String pkg, boolean in, boolean kept) { ArrayList<UriPermission> l = new ArrayList<>(); if (in) for (String s : read()) { String[] w = s.split(" ", 3); l.add(new UriPermission(Uri.parse(w[2]), Integer.parseInt(w[0]), Long.parseLong(w[1]))); } return new ParceledListSlice<>(l); }
     }
     public abstract static class Perm extends android.permission.IPermissionManager.Stub {
-        public int checkPermission(String p, String pkg, int u) { return Pm.get().perm(p, pkg); }
-        public boolean shouldShowRequestPermissionRationale(String p, String pkg, int user) { return Pm.get().app != null && pkg.equals(Pm.get().app.packageName) && Ask.explain(p); }
-        public int checkUidPermission(String p, int uid) { return Pm.get().checkUidPermission(p, uid); }
+        public int checkPermission(String p, String pkg, String tag, int u) { return Pm.get().perm(p, pkg); }
+        public boolean shouldShowRequestPermissionRationale(String p, String pkg, int user, int extra) { return Pm.get().app != null && pkg.equals(Pm.get().app.packageName) && Ask.explain(p); }
+        public int checkUidPermission(int uid, String p, int user) { return Pm.get().checkUidPermission(p, uid); }
         private static final String[][] GROUPS = { { "CONTACTS", "READ_CONTACTS", "WRITE_CONTACTS", "GET_ACCOUNTS" }, { "CALENDAR", "READ_CALENDAR", "WRITE_CALENDAR" }, { "SMS", "SEND_SMS", "RECEIVE_SMS", "READ_SMS", "RECEIVE_MMS", "RECEIVE_WAP_PUSH" }, { "STORAGE", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "ACCESS_MEDIA_LOCATION" }, { "LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION" },
             { "CALL_LOG", "READ_CALL_LOG", "WRITE_CALL_LOG", "PROCESS_OUTGOING_CALLS" }, { "PHONE", "READ_PHONE_STATE", "READ_PHONE_NUMBERS", "CALL_PHONE", "ANSWER_PHONE_CALLS" }, { "MICROPHONE", "RECORD_AUDIO" }, { "CAMERA", "CAMERA" }, { "SENSORS", "BODY_SENSORS" }, { "ACTIVITY_RECOGNITION", "ACTIVITY_RECOGNITION" } };
         /** The same groups as in Android, and those of the app */

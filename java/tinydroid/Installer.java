@@ -72,6 +72,7 @@ public abstract class Installer extends IPackageInstaller.Stub {
         }
     }
     private Session of(int id) { Session s = all.get(id); if (s == null) throw new SecurityException("Caller has no access to session " + id); return s; }
+    public int createSession(PackageInstaller.SessionParams p, String owner, String installerPackageName, int user) { return createSession(p, owner, user); }
     public int createSession(PackageInstaller.SessionParams p, String owner, int user) {
         // who brings an app is written down with it, so nobody may say that he is somebody else
         if (!Pm.get().app.packageName.equals(owner)) throw new SecurityException("Package " + owner + " does not belong to " + Pm.UID);

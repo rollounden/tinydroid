@@ -51,6 +51,7 @@ public abstract class Roles extends IRoleManager.Stub {
     public void removeOnRoleHoldersChangedListenerAsUser(IOnRoleHoldersChangedListener l, int user) { ears.removeIf(x -> x.asBinder() == l.asBinder()); }
 
     public abstract static class Telecom extends com.android.internal.telecom.ITelecomService.Stub {
+        public String getDefaultDialerPackage(String pkg) { return holder(DIALER); }
         public String getDefaultDialerPackage() { return holder(DIALER); }
         public String getDefaultDialerPackageForUser(int user) { return holder(DIALER); }
     }

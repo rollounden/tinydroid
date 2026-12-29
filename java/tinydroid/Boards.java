@@ -48,7 +48,7 @@ final class Boards {
         if (b == null || b.w == w && b.h == h && b.dpi == dpi) return;
         b.w = w; b.h = h; b.dpi = dpi;
         try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) { t.setBufferSize(b.sc, w, h).apply(); }
-        Misc.Display.tell(b.id, DisplayManagerGlobal.EVENT_DISPLAY_CHANGED);
+        Misc.Display.tell(b.id, DisplayManagerGlobal.EVENT_DISPLAY_BASIC_CHANGED);
         for (Wm.Win v : wins) if (v.on == b) Wm.get().moved(v, v.shown(), Boot.config());
     }
     static synchronized void surface(IVirtualDisplayCallback cb, Surface s) {
@@ -57,7 +57,7 @@ final class Boards {
         into(b.sc, s);
         if (b.on == (s != null)) return;
         b.on = s != null;
-        Misc.Display.tell(b.id, DisplayManagerGlobal.EVENT_DISPLAY_CHANGED);
+        Misc.Display.tell(b.id, DisplayManagerGlobal.EVENT_DISPLAY_BASIC_CHANGED);
     }
     /** A window that is still there lies nowhere from now on, until the app takes it away. */
     static synchronized void release(IVirtualDisplayCallback cb) {

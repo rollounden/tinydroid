@@ -43,8 +43,8 @@ public abstract class Am extends IActivityManager.Stub {
             Bundle core = new Bundle();
             core.putString("time_12_24", Boot.hours());
             core.putInt("debug_view_attributes", 0);
-            t.bindApplication(ai.processName, ai, ProviderInfoList.fromList(pm.providers()), test == null ? null : test.name, null, test == null ? null : test.args, test, test == null ? null : Sys.implement(Probe.Hand.class), 0, false, false, false, false,
-                new Configuration(Boot.config()), compat(), null, core, "unknown", null, null, new long[0]);
+            t.bindApplication(ai.processName, ai, null, null, false, ProviderInfoList.fromList(pm.providers()), test == null ? null : test.name, null, test == null ? null : test.args, test, test == null ? null : Sys.implement(Probe.Hand.class), 0, false, false, false, false,
+                new Configuration(Boot.config()), compat(), null, core, "unknown", null, null, new long[0], new long[0], new long[0], false, null, new java.io.FileDescriptor(), 0L, 0L);
         } catch (RemoteException e) { throw new RuntimeException(e); }
         Boot.clock();
         Setelan.moved();
@@ -70,18 +70,20 @@ public abstract class Am extends IActivityManager.Stub {
         i.putExtra("level", 80); i.putExtra("scale", 100); i.putExtra("status", 3); i.putExtra("health", 2); i.putExtra("plugged", 0); i.putExtra("present", true); i.putExtra("voltage", 3900); i.putExtra("temperature", 280); i.putExtra("technology", "Li-ion");
         return i;
     }
+    public Intent registerReceiverWithFeature(IApplicationThread c, String pkg, String feat, String receiverId, IIntentReceiver r, IntentFilter f, String perm, int user, int flags) { return registerReceiverWithFeature(c, pkg, feat, r, f, perm, user, flags); }
     public Intent registerReceiverWithFeature(IApplicationThread c, String pkg, String feat, IIntentReceiver r, IntentFilter f, String perm, int user, int flags) {
         Intent sticky = null;
         if (f.hasAction(Intent.ACTION_BATTERY_CHANGED)) sticky = battery();
         else if (f.hasAction("android.net.conn.CONNECTIVITY_CHANGE")) sticky = new Intent("android.net.conn.CONNECTIVITY_CHANGE").putExtra("noConnectivity", !Misc.online());
         if (r != null) {
             Rec k = new Rec(); k.r = r; k.f = f; k.perm = perm; synchronized (recs) { recs.add(k); }
-            if (sticky != null) try { app.scheduleRegisteredReceiver(r, sticky, -1, null, null, false, true, 0, PROC_TOP); } catch (RemoteException e) { }
+            if (sticky != null) try { app.scheduleRegisteredReceiver(r, sticky, -1, null, null, false, true, false, 0, PROC_TOP, -1, null); } catch (RemoteException e) { }
         }
         return sticky;
     }
     public Intent registerReceiver(IApplicationThread c, String pkg, IIntentReceiver r, IntentFilter f, String perm, int user, int flags) { return registerReceiverWithFeature(c, pkg, null, r, f, perm, user, flags); }
     public void unregisterReceiver(IIntentReceiver r) { synchronized (recs) { for (int i = recs.size() - 1; i >= 0; i--) if (recs.get(i).r.asBinder() == r.asBinder()) recs.remove(i); } }
+    public int broadcastIntentWithFeature(IApplicationThread c, String feat, Intent i, String type, IIntentReceiver done, int code, String data, Bundle ex, String[] perms, String[] excludedPerms, String[] excludedPkgs, int op, Bundle opts, boolean serialized, boolean sticky, int user) { return broadcastIntentWithFeature(c, feat, i, type, done, code, data, ex, perms, op, opts, serialized, sticky, user); }
     public int broadcastIntentWithFeature(IApplicationThread c, String feat, Intent i, String type, IIntentReceiver done, int code, String data, Bundle ex, String[] perms, int op, Bundle opts, boolean serialized, boolean sticky, int user) {
         i = new Intent(i);
         ArrayList<Rec> here = new ArrayList<>();
@@ -108,9 +110,9 @@ public abstract class Am extends IActivityManager.Stub {
             return 0;
         }
         try {
-            for (Rec k : here) app.scheduleRegisteredReceiver(k.r, new Intent(i), code, data, ex, false, false, 0, PROC_TOP);
+            for (Rec k : here) app.scheduleRegisteredReceiver(k.r, new Intent(i), code, data, ex, false, false, false, 0, PROC_TOP, -1, null);
             for (ResolveInfo r : named) give(r, i, code, data, ex, false);
-            if (done != null) app.scheduleRegisteredReceiver(done, i, code, data, ex, false, false, 0, PROC_TOP);
+            if (done != null) app.scheduleRegisteredReceiver(done, i, code, data, ex, false, false, false, 0, PROC_TOP, -1, null);
         } catch (RemoteException e) { Log.w("tinydroid", "broadcast", e); }
         return 0;
     }
@@ -123,7 +125,7 @@ public abstract class Am extends IActivityManager.Stub {
     private void give(ResolveInfo r, Intent i, int code, String data, Bundle ex, boolean turns) throws RemoteException {
         Intent j = new Intent(i); j.setComponent(new ComponentName(r.activityInfo.packageName, r.activityInfo.name));
         Boot.beside(r.activityInfo.applicationInfo);
-        app.scheduleReceiver(j, r.activityInfo, compat(), code, data, ex, turns, 0, PROC_TOP);
+        app.scheduleReceiver(j, r.activityInfo, compat(), code, data, ex, turns, false, 0, PROC_TOP, -1, null);
     }
     /** A broadcast that goes from one to the next */
     private static class Turn { Intent i; int code, n; String data; Bundle ex; IIntentReceiver done; final ArrayList<Object> rest = new ArrayList<>(); IBinder who; }
@@ -139,11 +141,11 @@ public abstract class Am extends IActivityManager.Stub {
                     // one that never says that it is ready does not hold up the others for ever
                     Turn x = t;
                     new Handler(Looper.getMainLooper()).postDelayed(() -> { synchronized (turns) { if (turns.peek() != x || x.n != n) return; x.n++; } step(x); }, 10000);
-                    if (o instanceof Rec) app.scheduleRegisteredReceiver(((Rec) o).r, new Intent(t.i), t.code, t.data, t.ex, true, false, 0, PROC_TOP); else give((ResolveInfo) o, t.i, t.code, t.data, t.ex, true);
+                    if (o instanceof Rec) app.scheduleRegisteredReceiver(((Rec) o).r, new Intent(t.i), t.code, t.data, t.ex, true, false, false, 0, PROC_TOP, -1, null); else give((ResolveInfo) o, t.i, t.code, t.data, t.ex, true);
                     return;
                 }
                 t.who = null;
-                if (t.done != null) app.scheduleRegisteredReceiver(t.done, new Intent(t.i), t.code, t.data, t.ex, false, false, 0, PROC_TOP);
+                if (t.done != null) app.scheduleRegisteredReceiver(t.done, new Intent(t.i), t.code, t.data, t.ex, false, false, false, 0, PROC_TOP, -1, null);
             } catch (RemoteException e) { Log.w("tinydroid", "broadcast", e); }
             synchronized (turns) { turns.poll(); t = turns.peek(); }
         }
@@ -174,7 +176,7 @@ public abstract class Am extends IActivityManager.Stub {
 
     // ---- services ----
     /** What a service answered to one kind of intent: it is asked once for each, as long as it lives. */
-    static class Bind { Intent i; IBinder b; boolean asked, got, again, off; final ArrayList<Conn> conns = new ArrayList<>(); }
+    static class Bind { Intent i; IBinder b; final Binder token = new Binder(); long seq; boolean asked, got, again, off; final ArrayList<Conn> conns = new ArrayList<>(); }
     static class Conn { IServiceConnection c; int flags; }
     static class Svc extends Binder {
         ServiceInfo info; ComponentName n; boolean started; int id, /* its notification while it is in the foreground, and as what it is there */ note, kind; final ArrayList<Bind> binds = new ArrayList<>();
@@ -184,7 +186,7 @@ public abstract class Am extends IActivityManager.Stub {
     }
     /** What is to be said to those who are bound: after the lock is given back, for with an executor of its own the app hears it right here. */
     private static final class Say { final IServiceConnection c; /* c null: this one stops, when all have heard it */ Svc stop; final ComponentName n; final IBinder b; final boolean dead; Say(IServiceConnection c, ComponentName n, IBinder b, boolean dead) { this.c = c; this.n = n; this.b = b; this.dead = dead; } }
-    private void say(List<Say> l) { for (Say s : l) try { if (s.c != null) s.c.connected(s.n, s.b, s.dead); else app.scheduleStopService(s.stop); } catch (RemoteException e) { } }
+    private void say(List<Say> l) { for (Say s : l) try { if (s.c != null) s.c.connected(s.n, s.b, null, s.dead); else app.scheduleStopService(s.stop); } catch (RemoteException e) { } }
     /** Those that run, and those that somebody waits for although nothing may start them. All that changes them has the lock of `svcs`: messages to the app wait for its queue, and
      *  a service must not be there twice, or be asked before it is made. */
     final HashMap<ComponentName, Svc> svcs = new HashMap<>(), idle = new HashMap<>();
@@ -201,7 +203,7 @@ public abstract class Am extends IActivityManager.Stub {
         for (Bind b : v.binds) ask(v, b, false);
         return v;
     }
-    private void ask(Svc s, Bind b, boolean again) throws RemoteException { if (b.asked && !again || b.conns.isEmpty()) return; b.asked = true; b.off = b.again = false; app.scheduleBindService(s, b.i, again, PROC_TOP); }
+    private void ask(Svc s, Bind b, boolean again) throws RemoteException { if (b.asked && !again || b.conns.isEmpty()) return; b.asked = true; b.off = b.again = false; app.scheduleBindService(s, b.token, b.i, again, PROC_TOP, ++b.seq); }
     /**
      * There is one process. A service that an app wants to have in another one (push, crash reports) works for itself there, and nobody
      * in this one sees whether it does: it is not started. Whoever binds to it wants to talk to it, though, and gets it here.
@@ -281,7 +283,20 @@ public abstract class Am extends IActivityManager.Stub {
             return 1;
         } catch (RemoteException e) { return 0; }
     }
+    public int bindService(IApplicationThread c, IBinder token, Intent i, String type, IServiceConnection conn, long flags, String pkg, int user) { return bindService(c, token, i, type, conn, (int) flags, pkg, user); }
     public int bindService(IApplicationThread c, IBinder token, Intent i, String type, IServiceConnection conn, int flags, String pkg, int user) { return bindIsolatedService(c, token, i, type, conn, flags, null, pkg, user); }
+    public void publishService(IBinder t, IBinder bindToken, IBinder o) {
+        ArrayList<Say> l = new ArrayList<>();
+        synchronized (svcs) {
+            Svc s = (Svc) t;
+            Bind b = null;
+            for (Bind x : s.binds) if (x.token == bindToken) { b = x; break; }
+            if (b == null) return;
+            b.b = o; b.got = true;
+            for (Conn k : b.conns) l.add(new Say(k.c, s.n, o, false));
+        }
+        say(l);
+    }
     public void publishService(IBinder t, Intent i, IBinder o) { ArrayList<Say> l = new ArrayList<>(); synchronized (svcs) { Svc s = (Svc) t; Bind b = s.bind(i); b.b = o; b.got = true; for (Conn k : b.conns) l.add(new Say(k.c, s.n, o, false)); } say(l); }
     public boolean unbindService(IServiceConnection c) {
         boolean any = false;
@@ -294,7 +309,7 @@ public abstract class Am extends IActivityManager.Stub {
                 for (int i = n - 1; i >= 0; i--) if (b.conns.get(i).c.asBinder() == c.asBinder()) b.conns.remove(i);
                 if (b.conns.size() == n) continue;
                 hit = true;
-                if (b.conns.isEmpty() && b.asked && !b.off && m == svcs) { b.off = true; b.again = false; try { app.scheduleUnbindService(s, b.i); } catch (RemoteException e) { } }
+                if (b.conns.isEmpty() && b.asked && !b.off && m == svcs) { b.off = true; b.again = false; try { app.scheduleUnbindService(s, b.token, b.i); } catch (RemoteException e) { } }
             }
             if (!hit) continue;
             any = true;
@@ -305,6 +320,15 @@ public abstract class Am extends IActivityManager.Stub {
         return any;
     }
     /** The service wants to hear when somebody binds to it again; maybe somebody has done so meanwhile. */
+    public void unbindFinished(IBinder t, IBinder bindToken) {
+        synchronized (svcs) {
+            Svc s = (Svc) t; Bind b = null;
+            for (Bind x : s.binds) if (x.token == bindToken) { b = x; break; }
+            if (b == null) return;
+            b.again = true;
+            if (!b.conns.isEmpty() && svcs.get(s.n) == s) try { ask(s, b, true); } catch (RemoteException e) { }
+        }
+    }
     public void unbindFinished(IBinder t, Intent i, boolean again) { synchronized (svcs) { Svc s = (Svc) t; Bind b = s.bind(i); b.again = again; if (again && !b.conns.isEmpty() && svcs.get(s.n) == s) try { ask(s, b, true); } catch (RemoteException e) { } } }
     public IBinder peekService(Intent i, String type, String pkg) { for (ResolveInfo r : Pm.get().services(i, type, 0)) synchronized (svcs) { Svc s = svcs.get(new ComponentName(r.serviceInfo.packageName, r.serviceInfo.name)); if (s != null) for (Bind b : s.binds) if (b.got && b.i.filterEquals(i)) return b.b; } return null; }
     public List<ActivityManager.RunningServiceInfo> getServices(int max, int flags) {
@@ -364,6 +388,7 @@ public abstract class Am extends IActivityManager.Stub {
     } }
     public IIntentSender getIntentSender(int type, String pkg, IBinder token, String who, int code, Intent[] is, String[] types, int flags, Bundle opts, int user) { return getIntentSenderWithFeature(type, pkg, null, token, who, code, is, types, flags, opts, user); }
     public void cancelIntentSender(IIntentSender s) { synchronized (pend) { ((Pending) s).dead = true; pend.remove(s); } }
+    public int sendIntentSender(IApplicationThread caller, IIntentSender s, IBinder wl, int code, Intent i, String type, IIntentReceiver done, String perm, Bundle opts) { return sendIntentSender(s, wl, code, i, type, done, perm, opts); }
     public int sendIntentSender(IIntentSender s, IBinder wl, int code, Intent i, String type, IIntentReceiver done, String perm, Bundle opts) { int r = ((Pending) s).fire(code, i, null, 0, null, 0, 0, opts); if (done != null) try { done.performReceive(((Pending) s).is[0], code, null, null, false, false, 0); } catch (RemoteException e) { } return r; }
     public String getPackageForIntentSender(IIntentSender s) { return ((Pending) s).pkg; }
     public int getUidForIntentSender(IIntentSender s) { return Pm.UID; }

@@ -73,7 +73,7 @@ final class Inside {
     private static void audio(String path, ContentValues v) {
         HashMap<String, String> m = new HashMap<>();
         String year = null;
-        try (MediaMetadataRetriever r = new MediaMetadataRetriever()) { r.setDataSource(path); m = tags(r); year = r.extractMetadata(8); if (year == null) year = r.extractMetadata(5); } catch (RuntimeException e) { }
+        try (MediaMetadataRetriever r = new MediaMetadataRetriever()) { r.setDataSource(path); m = tags(r); year = r.extractMetadata(8); if (year == null) year = r.extractMetadata(5); } catch (RuntimeException | java.io.IOException e) { }
         for (Map.Entry<String, String> e : m.entrySet()) v.put(e.getKey(), e.getValue());
         String dir = path.substring(0, path.lastIndexOf('/')), n = path.substring(path.lastIndexOf('/') + 1), artist = m.get("artist"), album = m.get("album"), title = m.get("title");
         String[] k = Index.marked(n); if (k != null) n = k[2];
@@ -106,6 +106,6 @@ final class Inside {
             if (date != null && date.length() >= 15) { long t = time(date.substring(0, 4) + ":" + date.substring(4, 6) + ":" + date.substring(6, 8) + " " + date.substring(9, 11) + ":" + date.substring(11, 13) + ":" + date.substring(13, 15)); if (t > 0) v.put("datetaken", t); }
             Object[] k = { "capture_framerate", 25, "color_standard", 35, "color_transfer", 36, "color_range", 37 };
             for (int i = 0; i < k.length; i += 2) { String s = r.extractMetadata((Integer) k[i + 1]); if (s != null) v.put((String) k[i], s); }
-        } catch (RuntimeException e) { }
+        } catch (RuntimeException | java.io.IOException e) { }
     }
 }

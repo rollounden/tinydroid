@@ -518,7 +518,7 @@ final class Adb {
                     android.view.WindowManagerGlobal g = android.view.WindowManagerGlobal.getInstance();
                     String no = Sys.robot();
                     if (no != null) w.println("  Views: " + no);
-                    else for (String x : g.getViewRootNames()) { android.view.View v = g.getRootView(x); if (v == null) continue; w.println("  WINDOW " + x); v.getViewRootImpl().dump("    ", null, w, null); }
+                    else for (String x : g.getViewRootNames()) { android.view.View v = g.getRootView(x); if (v == null) continue; w.println("  WINDOW " + x); v.getViewRootImpl().dump("    ", w); }
                     w.flush();
                     o.append("TASK ").append(Pm.get().app.packageName).append(" id=1\n  ACTIVITY ").append(cur).append(" pid=4321\n").append(b);
                     return 0;

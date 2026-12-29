@@ -122,11 +122,13 @@ final class Probe extends IInstrumentationWatcher.Stub {
             i.eventTypes = android.view.accessibility.AccessibilityEvent.TYPES_ALL_MASK;
             i.feedbackType = android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_GENERIC;
             i.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
-            Access.get().registerUiTestAutomationService(null, who = c, i, flags);
+            Access.get().registerUiTestAutomationService(null, who = c, i, flags, 0);
         }
         public void disconnect() { if (who == null) throw new IllegalStateException("Already disconnected."); Access.get().unregisterUiTestAutomationService(who); who = null; }
-        public boolean injectInputEvent(android.view.InputEvent e, boolean wait) { robot(); return Wm.get().inject(e, wait ? 2 : 0); }
-        public boolean setRotation(int r) { if (r == UiAutomation.ROTATION_UNFREEZE) Wm.get().thawRotation(); else Wm.get().freezeRotation(r == UiAutomation.ROTATION_FREEZE_CURRENT ? -1 : r); return true; }
+        public boolean injectInputEvent(android.view.InputEvent e, boolean wait, boolean extra) { robot(); return Wm.get().inject(e, wait ? 2 : 0); }
+        public boolean injectInputEvent(android.view.InputEvent e, boolean wait) { return injectInputEvent(e, wait, false); }
+        public boolean setRotation(int r) { if (r == UiAutomation.ROTATION_UNFREEZE) Wm.get().thawRotation(null); else Wm.get().freezeRotation(r == UiAutomation.ROTATION_FREEZE_CURRENT ? -1 : r, null); return true; }
+        public boolean takeScreenshot(android.graphics.Rect crop, android.window.ScreenCaptureInternal.ScreenCaptureListener listener, int rotation) { return false; }
         public android.graphics.Bitmap takeScreenshot(android.graphics.Rect crop, int rotation) {
             int[] d = Sys.display(), px;
             while ((px = Sys.screen()) == null) SystemClock.sleep(4);

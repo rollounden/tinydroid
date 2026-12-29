@@ -66,6 +66,7 @@ public abstract class Loud extends IAudioService.Stub {
         }
         put(s, n, flags);
     }
+    public void adjustSuggestedStreamVolume(int way, int s, int flags) { adjustStreamVolume(s, way, flags, null); }
     public void adjustSuggestedStreamVolume(int way, int s, int flags, String pkg, String who) { adjustStreamVolume(s, way, flags, pkg); }
     /** The keys at the side of a phone */
     boolean key(android.view.KeyEvent e, int stream) {
@@ -85,8 +86,10 @@ public abstract class Loud extends IAudioService.Stub {
     public int getMode() { return mode; }
     public void setMode(int m, IBinder b, String pkg) { mode = m; }
     public boolean isSpeakerphoneOn() { return speaker; }
+    public void setSpeakerphoneOn(IBinder b, boolean on, android.content.AttributionSource source) { speaker = on; }
     public void setSpeakerphoneOn(IBinder b, boolean on) { speaker = on; }
     public boolean isMicrophoneMuted() { return deaf; }
+    public void setMicrophoneMute(boolean on, String pkg, int user, String attributionTag) { deaf = on; }
     public void setMicrophoneMute(boolean on, String pkg, int user) { deaf = on; }
     public int trackPlayer(PlayerBase.PlayerIdCard c) { return player++; }
 
@@ -95,6 +98,7 @@ public abstract class Loud extends IAudioService.Stub {
     private final ArrayList<Word> words = new ArrayList<>();
     private static void say(Word w, int what) { w.lost = what; if (w.d != null) try { w.d.dispatchAudioFocusChange(what, w.id); } catch (RemoteException e) { } }
     private Word drop(String id) { for (int i = 0; i < words.size(); i++) if (words.get(i).id.equals(id)) return words.remove(i); return null; }
+    public synchronized int requestAudioFocus(AudioAttributes a, int gain, IBinder b, IAudioFocusDispatcher d, String id, String pkg, String callingPackage, int f, IAudioPolicyCallback cb, int sdk, IBinder attributionSource) { return requestAudioFocus(a, gain, b, d, id, pkg, f, cb, sdk); }
     public synchronized int requestAudioFocus(AudioAttributes a, int gain, IBinder b, IAudioFocusDispatcher d, String id, String pkg, int f, IAudioPolicyCallback cb, int sdk) {
         if (id == null) return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
         drop(id);
@@ -109,11 +113,13 @@ public abstract class Loud extends IAudioService.Stub {
         words.add(n);
         return AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
     }
+    public synchronized int abandonAudioFocus(IAudioFocusDispatcher d, String id, AudioAttributes a, String pkg, IBinder attributionSource) { return abandonAudioFocus(d, id, a, pkg); }
     public synchronized int abandonAudioFocus(IAudioFocusDispatcher d, String id, AudioAttributes a, String pkg) {
         Word top = words.isEmpty() ? null : words.get(words.size() - 1), w = drop(id);
         if (w != null && w == top && !words.isEmpty()) { Word t = words.get(words.size() - 1); if (t.lost != 0) { t.lost = 0; if (t.d != null) try { t.d.dispatchAudioFocusChange(t.gain, t.id); } catch (RemoteException e) { } } }
         return AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
     }
     public synchronized void unregisterAudioFocusClient(String id) { drop(id); }
-    public synchronized int getCurrentAudioFocus() { return words.isEmpty() ? AudioManager.AUDIOFOCUS_NONE : words.get(words.size() - 1).gain; }
+    public synchronized int getCurrentAudioFocus(IBinder attributionSource) { return words.isEmpty() ? AudioManager.AUDIOFOCUS_NONE : words.get(words.size() - 1).gain; }
+    public synchronized int getCurrentAudioFocus() { return getCurrentAudioFocus(null); }
 }

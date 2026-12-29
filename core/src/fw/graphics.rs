@@ -141,7 +141,7 @@ fn wrap_with(vm: &mut Vm, b: Rc<Bmp>, density: i32, np: Option<Vec<u8>>, edges: 
     let hd = crate::handle(b);
     crowded(vm);
     let ch = match np { Some(n) => vm.arr_bytes(&n), None => 0 };
-    crate::fw::os::mk(vm, c, "(JIIIZ[BLandroid/graphics/NinePatch$InsetStruct;Z)V", &[hd as u32, (hd >> 32) as u32, w as u32, h as u32, density as u32, 1, ch, edges, 1])
+    crate::fw::os::mk(vm, c, "(JJIIIZ[BLandroid/graphics/NinePatch$InsetStruct;Z)V", &[1, 0, hd as u32, (hd >> 32) as u32, w as u32, h as u32, density as u32, 1, ch, edges, 0])
 }
 /// A bitmap that can be stretched, with what lies around what one sees of it (NinePatch.InsetStruct)
 pub fn with_edges(vm: &mut Vm, b: Rc<Bmp>, den: i32, np: Option<Vec<u8>>, edges: Option<Vec<u8>>, scale: f32, mutable: bool) -> NRes {
@@ -540,7 +540,19 @@ pub fn register(n: &mut Nats) {
     n.n("nResetDisplayListCanvas", |_, a| { *cv(a.j(0)) = Cv::recorder(a.i(4), a.i(5)); Ok(0) });
     n.n("nGetMaximumTextureWidth", |_, _| Ok(4096));
     n.n("nGetMaximumTextureHeight", |_, _| Ok(4096));
-    n.n("nFinishRecording", |_, a| { let mut v = cv(a.j(0)).rec.replace(vec![]).unwrap_or_default(); v.shrink_to_fit(); Ok(crate::handle(v)) });
+    n.n("nFinishRecording", |vm, a| {
+        let mut v = cv(a.j(0)).rec.replace(vec![]).unwrap_or_default();
+        v.shrink_to_fit();
+        // API 17 hands the node with it, instead of returning the list for nSetDisplayList
+        if a.j(2) != 0 {
+            let mut n = node(a.j(2)).borrow_mut();
+            n.valid = true;
+            crate::gfx::damage::replaced(&mut n, Rc::new(v), vm.ext.fw.screen.round);
+            Ok(0)
+        } else {
+            Ok(crate::handle(v))
+        }
+    });
     n.n("nInsertReorderBarrier", |_, a| { cv(a.j(0)).emit(Op::Barrier(a.z(2))); Ok(0) });
     n.n("nDrawRenderNode", |_, a| { cv(a.j(0)).emit(Op::Node(node(a.j(2)).clone())); Ok(0) });
     n.n("nDrawTextureLayer", |_, a| { if let Some(t) = super::anim::vr::<Rc<RefCell<Tex>>>(a.j(2)) { cv(a.j(0)).emit(Op::Tex(t.clone())); } Ok(0) });
@@ -640,7 +652,18 @@ pub fn register(n: &mut Nats) {
     n.n("nativeCreate", |_, a| Ok(match (shd(a.j(2)), shd(a.j(4))) { (Some(x), Some(y)) => crate::shared(Rc::new(Shader { kind: Kind::Compose(x, y, a.i(6) as u8), local: omx(a.j(0)), lut: vec![], tile: 0 })), _ => 0 }));
 
     // ---- Matrix ----
+    n.class("Landroid/hardware/OverlayProperties;");
+    n.n("nCreateDefault", |_, _| Ok(1));
+    n.n("nGetDestructor", |_, _| Ok(crate::finalizer::<u8>()));
+    n.n("nGetLutProperties", |vm, a| { let c = vm.boot("Landroid/hardware/LutProperties;"); let c = vm.array_of(c); Ok(vm.arr_refs(c, &[]) as u64) });
+    n.n("nIsCombinationSupported", |_, _| Ok(1));
+    n.n("nSupportMixedColorSpaces", |_, _| Ok(1));
+    n.n("nReadOverlayPropertiesFromParcel", |_, _| Ok(1));
+    n.n("nWriteOverlayPropertiesToParcel", |_, _| Ok(0));
     n.class("Landroid/graphics/Matrix;");
+    n.n("nCreate", |_, a| Ok(crate::handle(omx(a.j(0)))));
+    n.n("nGetNativeFinalizer", |_, _| Ok(crate::finalizer::<Matrix>()));
+    n.class("Landroid/graphics/Matrix$ExtraNatives;");
     n.n("nCreate", |_, a| Ok(crate::handle(omx(a.j(0)))));
     n.n("nGetNativeFinalizer", |_, _| Ok(crate::finalizer::<Matrix>()));
     n.n("nIsIdentity", |_, a| Ok((*mx(a.j(0)) == Matrix::ID) as u64));

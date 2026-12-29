@@ -384,6 +384,11 @@ fn prop(n: &str) -> Option<Cs> {
     // what may stand in a name without being seen
     let hidden = || Cs::Fun(|c| matches!(c, 0..=8 | 14..=27 | 127..=159) || ctype(c) == 16);
     if let Some(s) = icu(n) { return Some(s); }
+    // the short names of the general categories, if the tables of this image do not have them
+    if n.eq_ignore_ascii_case("nd") { return Some(mask(&[9])); }
+    if n.eq_ignore_ascii_case("n") { return Some(mask(&[9, 10, 11])); }
+    if n.eq_ignore_ascii_case("l") { return Some(mask(&[1, 2, 3, 4, 5])); }
+    if n.eq_ignore_ascii_case("z") { return Some(mask(&[12, 13, 14])); }
     if n.eq_ignore_ascii_case("word") { return Some(Cs::Fun(is_word)); }
     if let Some(b) = n.strip_prefix("In") { return icu(&format!("Block={b}")); }
     if let Some(k) = n.strip_prefix("Is") { return icu(if k.eq_ignore_ascii_case("titlecase") { "Lt" } else { k }); }
