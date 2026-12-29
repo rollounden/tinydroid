@@ -48,9 +48,9 @@ Android Studio, Gradle, Flutter and React Native find the device like any other.
 
 ## Android 17 fork notes
 
-This private fork carries Android 17 / Android 17 research in
-[docs/ANDROID17-ANDROID17.md](docs/ANDROID17-ANDROID17.md), including the ARMIMG02
-system-image decryptor and a sysroot extractor for Android 17 APEX trees.
+This fork carries the Android 17 / API 37 port in
+[docs/ANDROID17.md](docs/ANDROID17.md), including a sysroot extractor for
+Android 17 APEX trees and the API 37 image feed.
 
 ## How it fits into 50 MB
 

@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Extract an Android 17 Android 17/Cuttlefish system tree into a Tinydroid sysroot.
+"""Extract an Android 17 system tree into a Tinydroid sysroot.
 
 Examples:
-  # from our decrypted Android 17 generation-15 extraction (x_system/system etc.)
-  tools/dev/sysroot17.py --android17-dir /tmp/opencode/gen15 sysroot17
+  # from a directory containing x_system/system, x_system_ext and x_product
+  tools/dev/sysroot17.py --source-dir /path/to/android17 sysroot17
 
   # from an already extracted system partition/root (a folder containing apex/,
   # framework/, build.prop, ...)
-  tools/dev/sysroot17.py --system-tree /tmp/opencode/gen15/x_system/system sysroot17
+  tools/dev/sysroot17.py --system-tree /path/to/system sysroot17
 
 The output has the same layout as tools/dev/sysroot.py: SYS/system/...,
 SYS/apex/<module>/... and SYS/NOTICE.txt.  APEX modules are unpacked from
 system/apex/*.apex; both ext4 and EROFS payloads are supported (debugfs or
-fsck.erofs). Google Pixel modules are aliased to the com.android.* names the
-Android 11 build scripts look for (com.google.android.art -> com.android.art).
+fsck.erofs). Google-style module names are aliased to the com.android.* names the
+image builder looks for (com.google.android.art -> com.android.art).
 """
 import argparse
 import gzip
@@ -123,14 +123,14 @@ def copy_tree(src, dst, missing_only=False):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
-    ap.add_argument("--android17-dir", help="extracted generation dir with x_system/system, x_system_ext, x_product")
+    ap.add_argument("--source-dir", help="directory with x_system/system, x_system_ext and x_product")
     ap.add_argument("--system-tree", help="direct path to the /system filesystem root")
     ap.add_argument("--extra-tree", action="append", default=[], help="merge missing files from system_ext/product trees")
     ap.add_argument("--erofs", default=shutil.which("fsck.erofs"))
     args = ap.parse_args()
 
-    if args.android17_dir:
-        base = args.android17_dir
+    if args.source_dir:
+        base = args.source_dir
         sys_tree = os.path.join(base, "x_system", "system")
         extra = [p for p in (os.path.join(base, "x_system_ext"),
                              os.path.join(base, "x_product")) if os.path.isdir(p)]
@@ -138,7 +138,7 @@ def main():
         sys_tree = args.system_tree
         extra = args.extra_tree
     else:
-        sys.exit("give --android17-dir or --system-tree")
+        sys.exit("give --source-dir or --system-tree")
     if not os.path.isdir(sys_tree):
         sys.exit("system tree not found: " + sys_tree)
 
@@ -162,7 +162,7 @@ def main():
             os.remove(p)
             break
     if not os.path.exists(notice):
-        open(notice, "w").write("Android 17 system files from the Android 17/AOSP image.\n")
+        open(notice, "w").write("Android 17 system files from an AOSP image.\n")
 
     # unpack APEX modules
     apex_dir = os.path.join(out, "system", "apex")
